@@ -12,7 +12,7 @@ def generate_launch_description():
 
     return LaunchDescription([
         DeclareLaunchArgument('robot_namespace', default_value='/robot4'),
-        DeclareLaunchArgument('use_compressed', default_value='false'),
+        DeclareLaunchArgument('use_compressed', default_value='true'),
         DeclareLaunchArgument('video_source', default_value='/dev/video2'),
         Node(
             package='solo_amr_vision',

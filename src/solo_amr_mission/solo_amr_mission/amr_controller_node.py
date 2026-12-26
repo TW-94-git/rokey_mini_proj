@@ -1,11 +1,10 @@
-"""ROS 2 AMR Controller Node: executes Undock, Nav2, Step-Search, Follow (+0.5s watchdog), and Dock."""
+"""ROS 2 AMR Controller Node using TurtleBot4Navigator (Undock, Nav2, Step-Search, Follow, Dock)."""
 
+import threading
 from typing import Optional, Tuple
 
 from geometry_msgs.msg import PoseStamped, TwistStamped
-from nav2_msgs.action import NavigateToPose
 import rclpy
-from rclpy.action import ActionClient
 from rclpy.node import Node
 from std_msgs.msg import String
 from vision_msgs.msg import Detection3DArray
@@ -14,27 +13,40 @@ from solo_amr_mission.follow_controller import StepSearchController, compute_fol
 from solo_amr_mission.state_machine import MissionState
 
 try:
-    from irobot_create_msgs.action import Dock as CreateDock
-    from irobot_create_msgs.action import Undock as CreateUndock
     from irobot_create_msgs.msg import AudioNote, AudioNoteVector
 
     HAS_IROBOT_MSGS = True
 except ImportError:
-    CreateDock = None
-    CreateUndock = None
     AudioNote = None
     AudioNoteVector = None
     HAS_IROBOT_MSGS = False
 
+try:
+    from nav2_simple_commander.robot_navigator import TaskResult
+    from turtlebot4_navigation.turtlebot4_navigator import (
+        TurtleBot4Directions,
+        TurtleBot4Navigator,
+    )
+
+    HAS_TB4_NAV = True
+except ImportError:
+    TaskResult = None
+    TurtleBot4Directions = None
+    TurtleBot4Navigator = None
+    HAS_TB4_NAV = False
+
 
 class AmrControllerNode(Node):
-    """Translates /mission/state into Nav2 goals, Dock/Undock actions, and cmd_vel_nav."""
+    """Translates /mission/state into TurtleBot4Navigator actions and cmd_vel_nav."""
 
     def __init__(self) -> None:
         super().__init__('amr_controller_node')
 
         self.declare_parameter('robot_namespace', '/robot4')
         self.declare_parameter('sim_mode', False)
+        self.declare_parameter('init_pose_on_start', True)
+        self.declare_parameter('initial_pose_x', 0.0)
+        self.declare_parameter('initial_pose_y', 0.0)
         self.declare_parameter('desired_distance_m', 0.80)
         self.declare_parameter('target_lost_stop_sec', 0.50)
         self.declare_parameter('step_angle_deg', 30.0)
@@ -45,8 +57,11 @@ class AmrControllerNode(Node):
         if ns and not ns.startswith('/'):
             ns = '/' + ns
         self.ns = ns
-        self.sim_mode = bool(self.get_parameter('sim_mode').value) or (not HAS_IROBOT_MSGS)
+        self.sim_mode = bool(self.get_parameter('sim_mode').value) or (not HAS_TB4_NAV)
 
+        self.init_pose_on_start = bool(self.get_parameter('init_pose_on_start').value)
+        self.initial_pose_x = float(self.get_parameter('initial_pose_x').value)
+        self.initial_pose_y = float(self.get_parameter('initial_pose_y').value)
         self.desired_distance_m = float(self.get_parameter('desired_distance_m').value)
         self.target_lost_stop_sec = float(self.get_parameter('target_lost_stop_sec').value)
         self.search_ctrl = StepSearchController(
@@ -60,8 +75,9 @@ class AmrControllerNode(Node):
         self._goal_dispatched_for_state: bool = False
         self.last_target_xyz: Optional[Tuple[float, float, float]] = None
         self.last_target_time_sec: Optional[float] = None
-        self._active_nav_goal_handle = None
         self._pending_return_nav = False
+        self._nav_lock = threading.Lock()
+        self._nav2_ready = False
 
         self.pub_cmd = self.create_publisher(TwistStamped, f'{self.ns}/cmd_vel_nav', 10)
         self.pub_result = self.create_publisher(String, '/mission/action_result', 10)
@@ -70,14 +86,18 @@ class AmrControllerNode(Node):
 
         if HAS_IROBOT_MSGS and not self.sim_mode:
             self.pub_audio = self.create_publisher(AudioNoteVector, f'{self.ns}/cmd_audio', 10)
-            self.undock_client = ActionClient(self, CreateUndock, f'{self.ns}/undock')
-            self.dock_client = ActionClient(self, CreateDock, f'{self.ns}/dock')
         else:
             self.pub_audio = None
-            self.undock_client = None
-            self.dock_client = None
 
-        self.nav_client = ActionClient(self, NavigateToPose, f'{self.ns}/navigate_to_pose')
+        self.navigator: Optional[TurtleBot4Navigator] = None
+        if not self.sim_mode and HAS_TB4_NAV:
+            self.navigator = TurtleBot4Navigator(namespace=self.ns)
+            if self.init_pose_on_start:
+                threading.Thread(
+                    target=self._initialize_navigator, daemon=True
+                ).start()
+            else:
+                self._nav2_ready = True
 
         self.create_subscription(String, '/mission/state', self._on_state, 10)
         self.create_subscription(PoseStamped, '/mission/goal', self._on_goal, 10)
@@ -88,8 +108,26 @@ class AmrControllerNode(Node):
         self.control_dt = 0.05  # 20 Hz (> 10 Hz requirement)
         self.create_timer(self.control_dt, self._on_control_loop)
         self.get_logger().info(
-            f'amr_controller_node ready (ns={self.ns}, sim_mode={self.sim_mode})'
+            f'amr_controller_node ready (ns={self.ns}, sim_mode={self.sim_mode}, '
+            f'tb4_nav={self.navigator is not None})'
         )
+
+    def _initialize_navigator(self) -> None:
+        if self.navigator is None:
+            return
+        with self._nav_lock:
+            initial_pose = self.navigator.getPoseStamped(
+                [self.initial_pose_x, self.initial_pose_y],
+                TurtleBot4Directions.NORTH,
+            )
+            self.navigator.setInitialPose(initial_pose)
+            self.get_logger().info(
+                f'Initial pose set to ({self.initial_pose_x}, {self.initial_pose_y}); '
+                'waiting for Nav2...'
+            )
+            self.navigator.waitUntilNav2Active()
+            self._nav2_ready = True
+            self.get_logger().info('Nav2 is active.')
 
     def _now_sec(self) -> float:
         return self.get_clock().now().nanoseconds * 1e-9
@@ -118,6 +156,14 @@ class AmrControllerNode(Node):
         vec.notes.append(note)
         self.pub_audio.publish(vec)
 
+    def _cancel_active_nav_if_needed(self) -> None:
+        if self.navigator is not None and not self.sim_mode:
+            try:
+                if not self.navigator.isTaskComplete():
+                    self.navigator.cancelTask()
+            except Exception:
+                pass
+
     def _on_state(self, msg: String) -> None:
         try:
             new_state = MissionState(msg.data.strip())
@@ -126,9 +172,16 @@ class AmrControllerNode(Node):
         if new_state == self.state:
             return
 
+        prev_state = self.state
         self.state = new_state
         self._goal_dispatched_for_state = False
         self.get_logger().info(f'Controller handling state: {self.state.value}')
+
+        if prev_state in (MissionState.NAV_TO_GOAL, MissionState.RETURN_AND_DOCK) and new_state in (
+            MissionState.STOP,
+            MissionState.WAIT_WEBCAM,
+        ):
+            self._cancel_active_nav_if_needed()
 
         if self.state == MissionState.UNDOCK:
             self.latest_goal = None
@@ -172,55 +225,73 @@ class AmrControllerNode(Node):
         self.last_target_time_sec = self._now_sec()
 
     def _start_undock(self) -> None:
-        if self.sim_mode:
+        if self.sim_mode or self.navigator is None:
             m = String()
             m.data = 'UNDOCK'
             self.pub_sim_dock.publish(m)
             return
-        if self.undock_client is not None and self.undock_client.wait_for_server(timeout_sec=2.0):
-            fut = self.undock_client.send_goal_async(CreateUndock.Goal())
-            fut.add_done_callback(lambda f: self._handle_action_goal(f, 'UNDOCK'))
-        else:
-            self._emit_result('UNDOCK_FAIL')
+        threading.Thread(target=self._run_tb4_undock, daemon=True).start()
+
+    def _run_tb4_undock(self) -> None:
+        with self._nav_lock:
+            try:
+                if self.navigator.getDockedStatus():
+                    self.navigator.undock()
+                ok = not self.navigator.getDockedStatus()
+                self._emit_result('UNDOCK_OK' if ok else 'UNDOCK_FAIL')
+            except Exception as exc:
+                self.get_logger().error(f'Undock failed: {exc}')
+                self._emit_result('UNDOCK_FAIL')
 
     def _start_dock(self) -> None:
-        if self.sim_mode:
+        if self.sim_mode or self.navigator is None:
             m = String()
             m.data = 'DOCK'
             self.pub_sim_dock.publish(m)
             return
-        if self.dock_client is not None and self.dock_client.wait_for_server(timeout_sec=2.0):
-            fut = self.dock_client.send_goal_async(CreateDock.Goal())
-            fut.add_done_callback(lambda f: self._handle_action_goal(f, 'DOCK'))
-        else:
-            self._emit_result('DOCK_FAIL')
+        threading.Thread(target=self._run_tb4_dock, daemon=True).start()
+
+    def _run_tb4_dock(self) -> None:
+        with self._nav_lock:
+            try:
+                if not self.navigator.getDockedStatus():
+                    self.navigator.dock()
+                ok = self.navigator.getDockedStatus()
+                self._emit_result('DOCK_OK' if ok else 'DOCK_FAIL')
+            except Exception as exc:
+                self.get_logger().error(f'Dock failed: {exc}')
+                self._emit_result('DOCK_FAIL')
 
     def _send_nav_goal(self, pose: PoseStamped) -> None:
-        if self.sim_mode:
+        if self.sim_mode or self.navigator is None:
             self.pub_sim_nav.publish(pose)
             return
-        if self.nav_client.wait_for_server(timeout_sec=2.0):
-            goal = NavigateToPose.Goal()
-            goal.pose = pose
-            fut = self.nav_client.send_goal_async(goal)
-            fut.add_done_callback(lambda f: self._handle_action_goal(f, 'NAV'))
-        else:
-            self._emit_result('NAV_FAIL')
+        threading.Thread(target=self._run_tb4_nav, args=(pose,), daemon=True).start()
 
-    def _handle_action_goal(self, future, prefix: str) -> None:
-        goal_handle = future.result()
-        if not goal_handle.accepted:
-            self._emit_result(f'{prefix}_FAIL')
-            return
-        res_fut = goal_handle.get_result_async()
-        res_fut.add_done_callback(lambda _: self._on_real_action_done(prefix))
-
-    def _on_real_action_done(self, prefix: str) -> None:
-        if prefix == 'NAV' and self.state == MissionState.RETURN_AND_DOCK and self._pending_return_nav:
-            self._pending_return_nav = False
-            self._start_dock()
-        else:
-            self._emit_result(f'{prefix}_OK')
+    def _run_tb4_nav(self, pose: PoseStamped) -> None:
+        with self._nav_lock:
+            try:
+                if not self._nav2_ready:
+                    self.navigator.waitUntilNav2Active()
+                    self._nav2_ready = True
+                self.navigator.startToPose(pose)
+                result = self.navigator.getResult()
+                succeeded = (result == TaskResult.SUCCEEDED) if TaskResult is not None else True
+                if self.state == MissionState.RETURN_AND_DOCK and self._pending_return_nav:
+                    self._pending_return_nav = False
+                    if succeeded:
+                        if not self.navigator.getDockedStatus():
+                            self.navigator.dock()
+                        self._emit_result(
+                            'DOCK_OK' if self.navigator.getDockedStatus() else 'DOCK_FAIL'
+                        )
+                    else:
+                        self._emit_result('DOCK_FAIL')
+                else:
+                    self._emit_result('NAV_OK' if succeeded else 'NAV_FAIL')
+            except Exception as exc:
+                self.get_logger().error(f'Nav2 startToPose failed: {exc}')
+                self._emit_result('NAV_FAIL')
 
     def _on_sim_nav_status(self, msg: String) -> None:
         status = msg.data.strip().upper()
@@ -265,6 +336,8 @@ def main(args=None) -> None:
     except KeyboardInterrupt:
         pass
     finally:
+        if node.navigator is not None:
+            node.navigator.destroyNode()
         node.destroy_node()
         if rclpy.ok():
             rclpy.shutdown()

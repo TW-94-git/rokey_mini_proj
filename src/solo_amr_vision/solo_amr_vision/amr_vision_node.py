@@ -36,17 +36,19 @@ class SoloAmrVisionNode(Node):
         self.declare_parameter('target_classes', ['rc_car', 'car'])
         self.declare_parameter('ignore_classes', ['dummy'])
         self.declare_parameter('conf_threshold', 0.40)
-        self.declare_parameter('sync_slop', 0.03)
+        self.declare_parameter('sync_slop', 0.1)
         self.declare_parameter('patch_ratio', 0.40)
         self.declare_parameter('lost_reset_frames', 15)
+        self.declare_parameter('camera_info_subtopic', 'oakd/rgb/camera_info')
 
         ns = str(self.get_parameter('robot_namespace').value).strip().rstrip('/')
         if ns and not ns.startswith('/'):
             ns = '/' + ns
         use_comp = bool(self.get_parameter('use_compressed').value)
+        info_sub = str(self.get_parameter('camera_info_subtopic').value).lstrip('/')
         rgb_topic = f'{ns}/oakd/rgb/image_raw/compressed' if use_comp else f'{ns}/oakd/rgb/image_raw'
         depth_topic = f'{ns}/oakd/stereo/image_raw'
-        info_topic = f'{ns}/oakd/stereo/camera_info'
+        info_topic = f'{ns}/{info_sub}'
 
         self.target_classes = list(self.get_parameter('target_classes').value)
         self.ignore_classes = list(self.get_parameter('ignore_classes').value)
@@ -81,7 +83,7 @@ class SoloAmrVisionNode(Node):
 
         self.pub_2d = self.create_publisher(Detection2DArray, '/rc_car/detection_2d', reliable_qos)
         self.pub_3d = self.create_publisher(Detection3DArray, '/rc_car/detection_3d', reliable_qos)
-        self.create_subscription(CameraInfo, info_topic, self._on_camera_info, reliable_qos)
+        self.create_subscription(CameraInfo, info_topic, self._on_camera_info, sensor_qos)
 
         rgb_type = CompressedImage if use_comp else Image
         self.sub_rgb = Subscriber(self, rgb_type, rgb_topic, qos_profile=sensor_qos)
