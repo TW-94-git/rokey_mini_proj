@@ -1,6 +1,9 @@
 """Fixed webcam YOLO26n node (supports ROS image topic, USB device, or IP-cam URL)."""
 
+import math
 from pathlib import Path
+import struct
+import time
 from typing import List, Optional, Sequence, Tuple
 
 import cv2
@@ -11,7 +14,7 @@ import rclpy
 from rclpy.exceptions import ParameterUninitializedException
 from rclpy.node import Node
 from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
-from sensor_msgs.msg import Image
+from sensor_msgs.msg import Image, PointCloud2, PointField
 from vision_msgs.msg import Detection2DArray
 
 from mini_pjt.vision_utils import (
@@ -95,6 +98,10 @@ class WebcamVisionNode(Node):
         self.pub_webcam_point = self.create_publisher(
             PointStamped, '/rc_car/webcam_point', point_qos
         )
+        self.pub_dummy_cloud = self.create_publisher(
+            PointCloud2, '/dummy/obstacles', point_qos
+        )
+        self._last_dummy_pub_time = 0.0
 
         self.cap: Optional[cv2.VideoCapture] = None
         if bool(self.get_parameter('use_ros_topic').value):
@@ -164,6 +171,36 @@ class WebcamVisionNode(Node):
         return pts.astype(np.int32)
 
     @staticmethod
+    def _build_dummy_pointcloud(
+        centers_xy: List[Tuple[float, float]], stamp, radius: float = 0.15
+    ) -> PointCloud2:
+        pts_bytes = bytearray()
+        count = 0
+        for cx, cy in centers_xy:
+            for k in range(8):
+                ang = (2.0 * math.pi * k) / 8.0
+                px = cx + radius * math.cos(ang)
+                py = cy + radius * math.sin(ang)
+                pts_bytes.extend(struct.pack('<fff', px, py, 0.20))
+                count += 1
+        cloud = PointCloud2()
+        cloud.header.stamp = stamp
+        cloud.header.frame_id = 'map'
+        cloud.height = 1
+        cloud.width = count
+        cloud.fields = [
+            PointField(name='x', offset=0, datatype=PointField.FLOAT32, count=1),
+            PointField(name='y', offset=4, datatype=PointField.FLOAT32, count=1),
+            PointField(name='z', offset=8, datatype=PointField.FLOAT32, count=1),
+        ]
+        cloud.is_bigendian = False
+        cloud.point_step = 12
+        cloud.row_step = 12 * count
+        cloud.is_dense = True
+        cloud.data = bytes(pts_bytes)
+        return cloud
+
+    @staticmethod
     def _pixel_to_map(u: float, v: float, homography: np.ndarray) -> Optional[Tuple[float, float]]:
         vec = homography @ np.array([float(u), float(v), 1.0], dtype=np.float64)
         if abs(vec[2]) < 1e-6:
@@ -201,6 +238,24 @@ class WebcamVisionNode(Node):
                 pt.point.y = map_xy[1]
                 pt.point.z = 0.0
                 self.pub_webcam_point.publish(pt)
+
+        if self.homography is not None:
+            now_mono = time.monotonic()
+            if now_mono - self._last_dummy_pub_time >= 0.5:  # 2 Hz low-bandwidth update
+                self._last_dummy_pub_time = now_mono
+                ignore_set = {c.strip().lower() for c in self.ignore_classes}
+                dummy_pts: List[Tuple[float, float]] = []
+                for det in raw_in_roi:
+                    if det.class_name.strip().lower() in ignore_set:
+                        xy = self._pixel_to_map(
+                            0.5 * (det.x1 + det.x2), det.y2, self.homography
+                        )
+                        if xy is not None:
+                            dummy_pts.append(xy)
+                if dummy_pts:
+                    self.pub_dummy_cloud.publish(
+                        self._build_dummy_pointcloud(dummy_pts, stamp)
+                    )
 
         if self.pub_debug.get_subscription_count() == 0:
             return

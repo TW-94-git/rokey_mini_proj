@@ -66,11 +66,13 @@ ros2 launch turtlebot4_viz view_navigation.launch.py namespace:=/robot4
   1. 웹캠 창에서 맵 바닥 모서리 4개 이상 왼쪽 클릭 (`r` 초기화) → **`s`** 키 저장
 * *(한 번 `mission_params.yaml`에 저장되면 다음 실행부터는 5-1단계를 건너뛰고 바로 6단계로 진행합니다.)*
 
-### 6단계. `[4] Nav (Nav2)` — Nav2 실행
+### 6단계. `[4] Nav (Nav2)` — Nav2 실행 (`dummy` 장애물 costmap 반영)
 ```bash
 source ~/.bashrc && source ~/venvs/rokey_venv/bin/activate
 export ROS_SUPER_CLIENT=False
-ros2 launch turtlebot4_navigation nav2.launch.py namespace:=/robot4
+ros2 launch turtlebot4_navigation nav2.launch.py \
+  namespace:=/robot4 \
+  params_file:=/home/hv-04/Desktop/Mini_project/my_part/rokey_solo_mini_proj/src/solo_amr_mission/config/nav2_with_dummy.yaml
 ```
 
 ### 7단계. `[7] Extra` — 미션 실행 (USB 웹캠 자동 감지)
