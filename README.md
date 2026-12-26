@@ -1,4 +1,4 @@
-# ROKEY Solo Mini-Project: TurtleBot4 RC-Car Autonomous Dispatch, Search, Follow & Dock
+# ROKEY_Mini-Project: TurtleBot4 RC-Car Autonomous Dispatch, Search, Follow & Dock
 
 고정 USB 웹캠과 TurtleBot4(`OAK-D`, `Nav2`, `AMCL`, `Create 3`)를 연동하여 **RC카 출현 감지 → 호모그래피 기반 `map` 좌표 출동 → 즉시 접근·추종(0.60m 유지) → 벡터 예측 소실 복구 → 복귀 및 도킹**까지 수행하는 ROS 2 Jazzy 자율주행 프로젝트입니다.
 
