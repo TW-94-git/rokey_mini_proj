@@ -5,11 +5,16 @@ from typing import Optional, Tuple
 
 from geometry_msgs.msg import PoseStamped, TwistStamped
 import rclpy
+from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
 from std_msgs.msg import String
 from vision_msgs.msg import Detection3DArray
 
-from solo_amr_mission.follow_controller import StepSearchController, compute_follow_cmd
+from solo_amr_mission.follow_controller import (
+    StepSearchController,
+    compute_follow_cmd,
+    smooth_velocity,
+)
 from solo_amr_mission.state_machine import MissionState
 
 try:
@@ -39,11 +44,11 @@ except ImportError:
 class AmrControllerNode(Node):
     """Translates /mission/state into TurtleBot4Navigator actions and cmd_vel_nav."""
 
-    def __init__(self) -> None:
+    def __init__(self, sim_mode: Optional[bool] = None) -> None:
         super().__init__('amr_controller_node')
 
         self.declare_parameter('robot_namespace', '/robot4')
-        self.declare_parameter('sim_mode', False)
+        self.declare_parameter('sim_mode', False if sim_mode is None else bool(sim_mode))
         self.declare_parameter('init_pose_on_start', True)
         self.declare_parameter('initial_pose_x', 0.0)
         self.declare_parameter('initial_pose_y', 0.0)
@@ -75,6 +80,10 @@ class AmrControllerNode(Node):
         self._goal_dispatched_for_state: bool = False
         self.last_target_xyz: Optional[Tuple[float, float, float]] = None
         self.last_target_time_sec: Optional[float] = None
+        self.last_target_vel_xz: Tuple[float, float] = (0.0, 0.0)
+        self._recovery_until_sec: float = 0.0
+        self._smoothed_vx: float = 0.0
+        self._smoothed_wz: float = 0.0
         self._pending_return_nav = False
         self._nav_lock = threading.Lock()
         self._nav2_ready = False
@@ -105,7 +114,7 @@ class AmrControllerNode(Node):
         self.create_subscription(String, '/sim/nav_status', self._on_sim_nav_status, 10)
         self.create_subscription(String, '/sim/dock_status', self._on_sim_dock_status, 10)
 
-        self.control_dt = 0.05  # 20 Hz (> 10 Hz requirement)
+        self.control_dt = 0.05  # 20 Hz for responsive smooth following (~1 KB/s)
         self.create_timer(self.control_dt, self._on_control_loop)
         self.get_logger().info(
             f'amr_controller_node ready (ns={self.ns}, sim_mode={self.sim_mode}, '
@@ -138,11 +147,13 @@ class AmrControllerNode(Node):
         self.pub_result.publish(msg)
 
     def _publish_cmd_vel(self, linear_x: float, angular_z: float) -> None:
+        self._smoothed_vx = max(0.0, float(linear_x))
+        self._smoothed_wz = float(angular_z)
         msg = TwistStamped()
         msg.header.stamp = self.get_clock().now().to_msg()
         msg.header.frame_id = 'base_link'
-        msg.twist.linear.x = max(0.0, float(linear_x))  # No reverse safety constraint
-        msg.twist.angular.z = float(angular_z)
+        msg.twist.linear.x = self._smoothed_vx  # No reverse safety constraint
+        msg.twist.angular.z = self._smoothed_wz
         self.pub_cmd.publish(msg)
 
     def _play_beep(self) -> None:
@@ -180,6 +191,7 @@ class AmrControllerNode(Node):
         if prev_state in (MissionState.NAV_TO_GOAL, MissionState.RETURN_AND_DOCK) and new_state in (
             MissionState.STOP,
             MissionState.WAIT_WEBCAM,
+            MissionState.FOLLOW,
         ):
             self._cancel_active_nav_if_needed()
 
@@ -193,11 +205,21 @@ class AmrControllerNode(Node):
                 self._send_nav_goal(self.latest_goal)
         elif self.state == MissionState.SEARCH:
             self.latest_goal = None
-            self.search_ctrl.reset()
+            spin_dir = -1
+            if prev_state == MissionState.FOLLOW and self.last_target_xyz is not None:
+                pred_x = self.last_target_xyz[0] + self.last_target_vel_xz[0] * 0.5
+                # +X is right -> clockwise (-1); -X is left -> counter-clockwise (+1)
+                spin_dir = -1 if pred_x >= 0.0 else 1
+                self._recovery_until_sec = self._now_sec() + 1.0
+            else:
+                self._recovery_until_sec = 0.0
+            self.search_ctrl.reset(spin_dir=spin_dir)
             self._publish_cmd_vel(0.0, 0.0)
         elif self.state == MissionState.FOLLOW:
             self.latest_goal = None
-            self._publish_cmd_vel(0.0, 0.0)
+            if prev_state == MissionState.NAV_TO_GOAL:
+                # Keep forward momentum smoothly instead of stopping to 0 on transition
+                self._smoothed_vx = max(self._smoothed_vx, 0.14)
         elif self.state == MissionState.RETURN_AND_DOCK:
             self._publish_cmd_vel(0.0, 0.0)
             self._pending_return_nav = True
@@ -221,8 +243,26 @@ class AmrControllerNode(Node):
         if not msg.detections:
             return
         pos = msg.detections[0].bbox.center.position
-        self.last_target_xyz = (float(pos.x), float(pos.y), float(pos.z))
-        self.last_target_time_sec = self._now_sec()
+        nx, ny, nz = float(pos.x), float(pos.y), float(pos.z)
+        now = self._now_sec()
+        if self.last_target_xyz is not None and self.last_target_time_sec is not None:
+            px, py, pz = self.last_target_xyz
+            dt = now - self.last_target_time_sec
+            if 0.02 <= dt <= 1.0:
+                vx = max(-0.6, min(0.6, (nx - px) / dt))
+                vz = max(-0.6, min(0.6, (nz - pz) / dt))
+                pvx, pvz = self.last_target_vel_xz
+                self.last_target_vel_xz = (0.4 * vx + 0.6 * pvx, 0.4 * vz + 0.6 * pvz)
+            a = 0.7
+            self.last_target_xyz = (
+                a * nx + (1.0 - a) * px,
+                a * ny + (1.0 - a) * py,
+                a * nz + (1.0 - a) * pz,
+            )
+        else:
+            self.last_target_xyz = (nx, ny, nz)
+            self.last_target_vel_xz = (0.0, 0.0)
+        self.last_target_time_sec = now
 
     def _start_undock(self) -> None:
         if self.sim_mode or self.navigator is None:
@@ -287,7 +327,7 @@ class AmrControllerNode(Node):
                         )
                     else:
                         self._emit_result('DOCK_FAIL')
-                else:
+                elif self.state == MissionState.NAV_TO_GOAL:
                     self._emit_result('NAV_OK' if succeeded else 'NAV_FAIL')
             except Exception as exc:
                 self.get_logger().error(f'Nav2 startToPose failed: {exc}')
@@ -309,6 +349,16 @@ class AmrControllerNode(Node):
 
     def _on_control_loop(self) -> None:
         if self.state == MissionState.SEARCH:
+            if self._now_sec() < self._recovery_until_sec and self.last_target_xyz is not None:
+                # Only advance if target was >1.0m away and moving away; otherwise turn in place
+                vx = (
+                    0.15
+                    if (self.last_target_xyz[2] > 1.0 and self.last_target_vel_xz[1] > 0.05)
+                    else 0.0
+                )
+                wz = self.search_ctrl.spin_dir * self.search_ctrl.spin_speed
+                self._publish_cmd_vel(vx, wz)
+                return
             ang_z, cycle_failed = self.search_ctrl.step(self.control_dt)
             self._publish_cmd_vel(0.0, ang_z)
             if cycle_failed:
@@ -324,18 +374,28 @@ class AmrControllerNode(Node):
                 self._publish_cmd_vel(0.0, 0.0)
                 return
             tx, _, tz = self.last_target_xyz
-            vx, wz = compute_follow_cmd(tx, tz, desired_distance_m=self.desired_distance_m)
+            target_vx, target_wz = compute_follow_cmd(
+                tx, tz, desired_distance_m=self.desired_distance_m
+            )
+            vx, wz = smooth_velocity(
+                target_vx, target_wz, self._smoothed_vx, self._smoothed_wz, alpha=0.45
+            )
             self._publish_cmd_vel(vx, wz)
 
 
 def main(args=None) -> None:
     rclpy.init(args=args)
     node = AmrControllerNode()
+    # Use a dedicated executor so TurtleBot4Navigator can use the global executor
+    # inside rclpy.spin_until_future_complete() without "Executor is already spinning".
+    executor = SingleThreadedExecutor()
+    executor.add_node(node)
     try:
-        rclpy.spin(node)
+        executor.spin()
     except KeyboardInterrupt:
         pass
     finally:
+        executor.shutdown()
         if node.navigator is not None:
             node.navigator.destroyNode()
         node.destroy_node()

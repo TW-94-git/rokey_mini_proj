@@ -2,7 +2,7 @@ from glob import glob
 import os
 from setuptools import find_packages, setup
 
-package_name = 'solo_amr_vision'
+package_name = 'mini_pjt'
 
 setup(
     name=package_name,
@@ -22,8 +22,8 @@ setup(
     tests_require=['pytest'],
     entry_points={
         'console_scripts': [
-            'webcam_vision_node = solo_amr_vision.webcam_vision_node:main',
-            'amr_vision_node = solo_amr_vision.amr_vision_node:main',
+            'webcam_vision_node = mini_pjt.webcam_vision_node:main',
+            'amr_vision_node = mini_pjt.amr_vision_node:main',
         ],
     },
 )

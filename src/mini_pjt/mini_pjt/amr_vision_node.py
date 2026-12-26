@@ -11,7 +11,7 @@ from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import CameraInfo, CompressedImage, Image
 from vision_msgs.msg import Detection2DArray, Detection3DArray
 
-from solo_amr_vision.vision_utils import (
+from mini_pjt.vision_utils import (
     Detection3DItem,
     DetectorBackend,
     UltralyticsDetector,
@@ -90,7 +90,7 @@ class SoloAmrVisionNode(Node):
         self.sub_depth = Subscriber(self, Image, depth_topic, qos_profile=sensor_qos)
         self.sync = ApproximateTimeSynchronizer(
             [self.sub_rgb, self.sub_depth],
-            queue_size=10,
+            queue_size=3,
             slop=float(self.get_parameter('sync_slop').value),
         )
         self.sync.registerCallback(self._on_synced)

@@ -66,7 +66,7 @@ class MissionStateMachine:
         return self.state
 
     def on_amr_detection(self, detected: bool, now_sec: float) -> MissionState:
-        if self.state == MissionState.SEARCH:
+        if self.state in (MissionState.NAV_TO_GOAL, MissionState.SEARCH):
             self.amr_streak = self.amr_streak + 1 if detected else 0
             if self.amr_streak >= self.cfg.amr_confirm_frames:
                 self.amr_streak = 0

@@ -71,7 +71,7 @@ class UltralyticsDetector:
         tracker_cfg: str = 'bytetrack.yaml',
         imgsz: int = 640,
         device: Optional[str] = None,
-        disable_cudnn: bool = True,
+        disable_cudnn: bool = False,
     ) -> None:
         import torch
         from ultralytics import YOLO
@@ -83,6 +83,7 @@ class UltralyticsDetector:
         self.tracker_cfg = tracker_cfg
         self.imgsz = imgsz
         self.device = device or None
+        self.use_half = torch.cuda.is_available() and (self.device != 'cpu')
         try:
             import lap  # noqa: F401
             self.use_tracker = bool(tracker_cfg)
@@ -96,6 +97,8 @@ class UltralyticsDetector:
             'conf': conf_threshold,
             'verbose': False,
         }
+        if self.use_half:
+            kwargs['quantize'] = 'fp16'
         if self.device is not None:
             kwargs['device'] = self.device
 
@@ -143,7 +146,7 @@ def resolve_weight_path(filename: str) -> str:
     try:
         from ament_index_python.packages import get_package_share_directory
 
-        share_candidate = Path(get_package_share_directory('solo_amr_vision')) / 'weights' / filename
+        share_candidate = Path(get_package_share_directory('mini_pjt')) / 'weights' / filename
         if share_candidate.exists():
             return str(share_candidate)
     except Exception:

@@ -13,20 +13,26 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('robot_namespace', default_value='/robot4'),
         DeclareLaunchArgument('use_compressed', default_value='true'),
-        DeclareLaunchArgument('video_source', default_value='/dev/video2'),
+        DeclareLaunchArgument('video_source', default_value='auto'),
+        DeclareLaunchArgument('use_webcam_topic', default_value='false'),
+        DeclareLaunchArgument('webcam_topic', default_value='/webcam/image_raw'),
         Node(
-            package='solo_amr_vision',
+            package='mini_pjt',
             executable='webcam_vision_node',
             name='webcam_vision_node',
             output='screen',
-            parameters=[{
-                'use_ros_topic': False,
-                'video_source': LaunchConfiguration('video_source'),
-                'conf_threshold': 0.70,
-            }],
+            parameters=[
+                params_file,
+                {
+                    'use_ros_topic': LaunchConfiguration('use_webcam_topic'),
+                    'image_topic': LaunchConfiguration('webcam_topic'),
+                    'video_source': LaunchConfiguration('video_source'),
+                    'conf_threshold': 0.70,
+                },
+            ],
         ),
         Node(
-            package='solo_amr_vision',
+            package='mini_pjt',
             executable='amr_vision_node',
             name='amr_vision_node',
             output='screen',

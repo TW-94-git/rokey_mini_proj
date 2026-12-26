@@ -2,7 +2,9 @@
 
 import math
 
-from geometry_msgs.msg import PoseStamped
+from typing import Optional, Tuple
+
+from geometry_msgs.msg import PointStamped, PoseStamped
 import rclpy
 from rclpy.node import Node
 from std_msgs.msg import String
@@ -41,11 +43,13 @@ class MissionManagerNode(Node):
         )
         self.fsm = MissionStateMachine(cfg)
         self._last_published_state: MissionState = self.fsm.state
+        self.latest_webcam_point: Optional[Tuple[float, float]] = None
 
         self.pub_state = self.create_publisher(String, '/mission/state', 10)
         self.pub_goal = self.create_publisher(PoseStamped, '/mission/goal', 10)
 
         self.create_subscription(Detection2DArray, '/webcam/detections', self._on_webcam, 10)
+        self.create_subscription(PointStamped, '/rc_car/webcam_point', self._on_webcam_point, 10)
         self.create_subscription(Detection2DArray, '/rc_car/detection_2d', self._on_amr_2d, 10)
         self.create_subscription(String, '/mission/action_result', self._on_action_result, 10)
 
@@ -64,23 +68,39 @@ class MissionManagerNode(Node):
             return
         prev = self._last_published_state
         self._last_published_state = self.fsm.state
-        msg = String()
-        msg.data = self.fsm.state.value
-        self.pub_state.publish(msg)
-        self.get_logger().info(f'State transition: {prev.value} -> {self.fsm.state.value}')
 
         if self.fsm.state == MissionState.NAV_TO_GOAL:
-            self._publish_goal(
-                float(self.get_parameter('surveillance_goal_x').value),
-                float(self.get_parameter('surveillance_goal_y').value),
-                float(self.get_parameter('surveillance_goal_yaw').value),
-            )
+            if self.latest_webcam_point is not None:
+                wx, wy = self.latest_webcam_point
+                dist = math.hypot(wx, wy)
+                standoff = 0.30
+                if dist > standoff + 0.15:
+                    scale = (dist - standoff) / dist
+                    gx, gy = wx * scale, wy * scale
+                else:
+                    gx, gy = wx, wy
+                gyaw = math.atan2(wy, wx)
+                self.get_logger().info(
+                    f'Using webcam map point ({wx:.2f}, {wy:.2f}) -> goal: ({gx:.2f}, {gy:.2f})'
+                )
+                self._publish_goal(gx, gy, gyaw)
+            else:
+                self._publish_goal(
+                    float(self.get_parameter('surveillance_goal_x').value),
+                    float(self.get_parameter('surveillance_goal_y').value),
+                    float(self.get_parameter('surveillance_goal_yaw').value),
+                )
         elif self.fsm.state == MissionState.RETURN_AND_DOCK:
             self._publish_goal(
                 float(self.get_parameter('dock_goal_x').value),
                 float(self.get_parameter('dock_goal_y').value),
                 float(self.get_parameter('dock_goal_yaw').value),
             )
+
+        msg = String()
+        msg.data = self.fsm.state.value
+        self.pub_state.publish(msg)
+        self.get_logger().info(f'State transition: {prev.value} -> {self.fsm.state.value}')
 
     def _publish_goal(self, x: float, y: float, yaw: float) -> None:
         pose = PoseStamped()
@@ -94,6 +114,9 @@ class MissionManagerNode(Node):
         pose.pose.orientation.z = qz
         pose.pose.orientation.w = qw
         self.pub_goal.publish(pose)
+
+    def _on_webcam_point(self, msg: PointStamped) -> None:
+        self.latest_webcam_point = (float(msg.point.x), float(msg.point.y))
 
     def _on_webcam(self, msg: Detection2DArray) -> None:
         self.fsm.on_webcam_detection(len(msg.detections) > 0)

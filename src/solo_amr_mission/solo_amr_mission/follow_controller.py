@@ -7,34 +7,49 @@ from typing import Tuple
 def compute_follow_cmd(
     target_x_m: float,
     target_z_m: float,
-    desired_distance_m: float = 0.80,
-    distance_deadband_m: float = 0.08,
-    lateral_deadband_m: float = 0.05,
-    kp_linear: float = 0.45,
-    kp_angular: float = 1.40,
-    max_linear_x: float = 0.28,
-    max_angular_z: float = 0.85,
+    desired_distance_m: float = 0.60,
+    distance_deadband_m: float = 0.06,
+    lateral_deadband_m: float = 0.02,
+    kp_linear: float = 0.75,
+    kp_angular: float = 1.80,
+    max_linear_x: float = 0.30,
+    max_angular_z: float = 1.10,
 ) -> Tuple[float, float]:
     """Compute (linear_x, angular_z) from camera-frame (X right, Z forward).
 
     Enforces no-reverse safety rule: linear_x >= 0.0 always.
     """
     dist_err = float(target_z_m) - float(desired_distance_m)
-    if dist_err <= distance_deadband_m:
-        linear_x = 0.0
-    else:
-        linear_x = min(max_linear_x, max(0.0, kp_linear * dist_err))
+    eff_dist_err = max(0.0, dist_err - float(distance_deadband_m))
+    linear_x = min(max_linear_x, kp_linear * eff_dist_err)
 
     # In camera optical frame, +X is right -> robot must turn right (negative angular.z).
-    if abs(target_x_m) <= lateral_deadband_m:
+    z_safe = max(0.25, float(target_z_m))
+    angle_err = math.atan2(float(target_x_m), z_safe)
+    deadband_rad = math.atan2(float(lateral_deadband_m), z_safe)
+    eff_angle = max(0.0, abs(angle_err) - deadband_rad)
+    if eff_angle == 0.0:
         angular_z = 0.0
     else:
-        # Normalize lateral offset by depth for smoother turning at varying distances
-        angle_err = math.atan2(float(target_x_m), max(0.25, float(target_z_m)))
-        raw_w = -kp_angular * angle_err
+        signed_eff = eff_angle if angle_err > 0.0 else -eff_angle
+        raw_w = -kp_angular * signed_eff
         angular_z = max(-max_angular_z, min(max_angular_z, raw_w))
 
     return (float(linear_x), float(angular_z))
+
+
+def smooth_velocity(
+    target_vx: float,
+    target_wz: float,
+    prev_vx: float,
+    prev_wz: float,
+    alpha: float = 0.25,
+) -> Tuple[float, float]:
+    """Exponential moving average filter for jerk-free velocity transitions."""
+    a = max(0.0, min(1.0, float(alpha)))
+    vx = a * float(target_vx) + (1.0 - a) * float(prev_vx)
+    wz = a * float(target_wz) + (1.0 - a) * float(prev_wz)
+    return (max(0.0, vx), wz)
 
 
 class StepSearchController:
@@ -54,10 +69,11 @@ class StepSearchController:
         self.max_steps = int(max_steps)
         self.reset()
 
-    def reset(self) -> None:
+    def reset(self, spin_dir: int = -1) -> None:
         self.phase = 'OBSERVE'
         self.phase_elapsed = 0.0
         self.steps_done = 0
+        self.spin_dir = 1 if spin_dir > 0 else -1
 
     def step(self, dt: float) -> Tuple[float, bool]:
         """Advance search controller by dt seconds.
@@ -76,11 +92,11 @@ class StepSearchController:
                 self.phase_elapsed = 0.0
             return (0.0, False)
 
-        # ROTATE phase (clockwise = negative angular.z)
+        # ROTATE phase
         if self.phase_elapsed >= self.rotate_duration:
             self.steps_done += 1
             self.phase = 'OBSERVE'
             self.phase_elapsed = 0.0
             return (0.0, False)
 
-        return (-self.spin_speed, False)
+        return (self.spin_dir * self.spin_speed, False)

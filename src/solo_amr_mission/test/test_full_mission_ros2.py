@@ -16,10 +16,7 @@ def test_end_to_end_ros2_mission_sim():
     rclpy.init()
     sim = SimEnvironmentNode()
     mgr = MissionManagerNode()
-    ctrl = AmrControllerNode()
-
-    # Override sim_mode to True explicitly on controller
-    ctrl.sim_mode = True
+    ctrl = AmrControllerNode(sim_mode=True)
 
     states_seen = []
     helper = rclpy.create_node('test_e2e_helper')

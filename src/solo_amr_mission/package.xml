@@ -16,7 +16,7 @@
   <exec_depend>vision_msgs</exec_depend>
   <exec_depend>turtlebot4_navigation</exec_depend>
   <exec_depend>nav2_simple_commander</exec_depend>
-  <exec_depend>solo_amr_vision</exec_depend>
+  <exec_depend>mini_pjt</exec_depend>
 
   <test_depend>python3-pytest</test_depend>
 
