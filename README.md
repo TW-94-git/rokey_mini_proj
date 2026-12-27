@@ -123,12 +123,13 @@ flowchart TD
 </details>
 
 ### 3-3. 낮은 장애물 이중 인식 & Nav2 회피 (`dummy_layer`)
-- **이중 소스**: 웹캠(`/dummy/obstacles`, `map` 프레임) + OAK-D(`/dummy/obstacles_amr`, 카메라 광학 프레임) 2 Hz `PointCloud2` 발행 (`radius: 0.20m`)
+- **이중 소스**: 웹캠(`/dummy/obstacles`, `map` 프레임) + OAK-D(`/dummy/obstacles_amr`, 카메라 광학 프레임) 2 Hz `PointCloud2` 발행 (`radius: 0.20m`, `vision_utils.build_ring_pointcloud2` 공통화)
 - **레이어 분리**: `local_costmap`·`global_costmap` 모두 `scan` 레이어와 별도 **`dummy_layer`**(`ObstacleLayer`, `clearing: false`, `observation_persistence: 5.0s`)를 두어 LiDAR 빔 통과 시 마킹 삭제 방지
 - **회피 튜닝**: `inflation_radius: 0.25`, `cost_scaling_factor: 4.0`, `BaseObstacle.scale: 0.20`, `global_costmap.update_frequency: 2.0Hz`
 
 ### 3-4. 상태 머신 & 추종 제어·안전
-- `SingleThreadedExecutor` 분리 기반 `TurtleBot4Navigator` 제어 (`setInitialPose`, `undock`, `startToPose`, `cancelTask`, `dock`)
+- `SingleThreadedExecutor` 분리 기반 `TurtleBot4Navigator` 제어 (`_nav_lock` + `_cancel_requested` 플래그로 `cancelTask()` 스레드 안전 처리, 복귀 예외 시 `DOCK_FAIL → STOP` 전환)
+- 도킹 위치(`dock_goal_x/y`) 기준 `0.30m` 전방 `standoff` 목표 생성 및 `WAIT_WEBCAM` 복귀 시 이전 웹캠 좌표 초기화
 - `OBSERVE(0.8s) ↔ 30° ROTATE × 12스텝` 스텝 탐색으로 모션 블러 방지
 - `20 Hz` Soft-Deadband P제어 + EMA 스무딩(`0.60m` 유지, `linear.x ≥ 0`), `0.5s` 안전 정지 워치독, 소실 시 이동 벡터 방향 우선 수색
 
@@ -138,6 +139,7 @@ flowchart TD
 | :--- | :--- | :--- |
 | **낮은 `dummy` 장애물을 회피하지 못하고 통과** | LiDAR 빔이 `dummy` 위를 통과하며 `scan` 레이어의 `clearing: true`가 2 Hz 마킹을 즉시 삭제 | `scan`과 분리된 전용 **`dummy_layer`**(`ObstacleLayer`, `clearing: false`, `observation_persistence: 5.0s`) 신설 |
 | **더미 앞에서 딜레이 후 살짝 스침** | DWB `BaseObstacle.scale: 0.02`가 경로 추종(`32.0`) 대비 지나치게 낮고 전역 갱신(`1 Hz`)이 느림 | `BaseObstacle.scale: 0.20`, `global_costmap.update_frequency: 2.0 Hz`, `dummy` 링 `radius: 0.20m` 조정 |
+| **Nav2 취소·복귀 중 상태 정지 위험** | 콜백 스레드에서 `_nav_lock` 없이 `cancelTask()` 호출, 복귀 예외 시 `NAV_FAIL` 발행 | `_cancel_requested` 플래그 + `isTaskComplete()` 폴링 루프 전환, 복귀 예외 시 `DOCK_FAIL` 안전 처리 |
 | **Wi-Fi 환경 영상 지연 및 패킷 유실** | 원본 RGB 대역폭 과다 + `RELIABLE` 재전송 지연 + 디버그 이미지 상시 발행 | `CompressedImage` + `BEST_EFFORT` + `KEEP_LAST(1)` 적용, `/webcam/debug_image`는 구독자 있을 때만 발행 |
 | **회전 탐색 중 모션 블러로 인식률 저하** | 연속 회전 중 OAK-D 프레임 흐림 | 정지 관찰(`0.8s`) ↔ `30°` 회전 × 12스텝 탐색 구조로 전환 |
 
