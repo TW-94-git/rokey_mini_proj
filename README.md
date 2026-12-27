@@ -140,6 +140,18 @@ flowchart TD
 | **Wi-Fi 환경 영상 지연 및 패킷 유실** | 원본 RGB 대역폭 과다 + `RELIABLE` 재전송 지연 + 디버그 이미지 상시 발행 | `CompressedImage` + `BEST_EFFORT` + `KEEP_LAST(1)` 적용, `/webcam/debug_image`는 구독자 있을 때만 발행 |
 | **회전 탐색 중 모션 블러로 인식률 저하** | 연속 회전 중 OAK-D 프레임 흐림 | 정지 관찰(`0.8s`) ↔ `30°` 회전 × 12스텝 탐색 구조로 전환 |
 
+### 3-6. 계산 속도 · 네트워크 · 데이터 절감 최적화
+
+| 영역 | 적용 조치 | 효과 |
+| :--- | :--- | :--- |
+| **경량 모델 분리** | 고정 웹캠 `YOLO26n`(`5.1 MB`, `10 FPS`) + AMR `YOLO26s`(`19.4 MB`) | 동시 실행 시 GPU/CPU 부하 최소화 및 대형 모델 대비 최고 정확도 |
+| **추론 가속** | `CUDA FP16` (cuDNN) 반정밀도 추론 + BBox 중앙 40% Depth 중앙값 | 추론 지연 단축 및 Depth 노이즈·연산량 감소 |
+| **조건부 발행** | `/webcam/debug_image`는 구독자가 있을 때만 인코딩·발행 | 미구독 시 디버그 시각화 오버헤드 제거 |
+| **이미지 압축 전송** | `CompressedImage` (`/oakd/rgb/image_raw/compressed`) 구독 | 원본 RGB 대비 Wi-Fi 대역폭 대폭 절감 |
+| **QoS & 큐 제한** | 센서 `BEST_EFFORT` + `KEEP_LAST(1)`, 동기화 `queue_size=3` (`slop=0.1`) | 패킷 재전송 지연 방지 및 최신 프레임 유지 |
+| **장애물 데이터 경량화** | `/dummy/obstacles(_amr)` **2 Hz** 발행, 객체당 **8점 링(`96 bytes`)** | 3D 점군 대비 네트워크·Nav2 반영 부하 최소화 |
+| **연산 위치 분리** | RPi(센서·브리지·Discovery Server) / PC(`YOLO26`·`Nav2`·`RViz`·USB 웹캠) | 로봇 리소스 보호 및 웹캠 트래픽의 무선망 점유 제거 |
+
 ---
 
 ## 🛠️ 4. 개발 환경 및 사용 장비
