@@ -47,6 +47,7 @@
 - **실시간 추종 및 안전 제어**:
   - `NAV_TO_GOAL` 도중 OAK-D 3프레임 포착 시 정지 없이 즉시 `FOLLOW` 전환
   - 20 Hz Soft-Deadband P제어 + EMA 스무딩으로 `0.60m` 유지, 후진 금지(`linear.x ≥ 0`), `0.5s` 안전 정지 워치독 적용
+- **단위 테스트**: `pytest` 2개 스위트 **`7 passed (0.58 s)`**
 
 ---
 
@@ -150,6 +151,7 @@ flowchart TD
 ### Step 1. 빌드 및 단위 테스트
 ```bash
 cd <WORKSPACE_DIR>
+source /opt/ros/jazzy/setup.bash
 colcon build --symlink-install && source install/setup.bash
 pytest -v src/mini_pjt/test src/solo_amr_mission/test/test_state_machine_and_control.py
 ```
@@ -216,8 +218,11 @@ rokey_mini_proj/
 
 | 토픽 / 서비스 | 타입 | 발행 / 제공 | 설명 |
 | :--- | :--- | :--- | :--- |
+| `/webcam/detections` | `vision_msgs/Detection2DArray` | `webcam_vision_node` | 고정 웹캠 `rc_car` 2D 검출 결과 |
 | `/rc_car/webcam_point` | `geometry_msgs/PointStamped` | `webcam_vision_node` | 호모그래피 변환된 `map` 좌표 |
+| `/rc_car/detection_3d` | `vision_msgs/Detection3DArray` | `amr_vision_node` | OAK-D RGB+Depth 3D 역투영 타겟 좌표 |
 | `/dummy/obstacles` | `sensor_msgs/PointCloud2` | `webcam_vision_node` | 웹캠 감지 `dummy` 장애물 (2 Hz) |
 | `/dummy/obstacles_amr` | `sensor_msgs/PointCloud2` | `amr_vision_node` | OAK-D 감지 `dummy` 장애물 (2 Hz) |
 | `/webcam/debug_image` | `sensor_msgs/Image` | `webcam_vision_node` | 디버그 시각화 이미지 (구독자 있을 때만 발행) |
+| `/mission/state` | `std_msgs/String` | `mission_manager_node` | 현재 미션 상태 (`WAIT_WEBCAM` 등) |
 | `/mission/stop` | `std_srvs/Trigger` | `mission_manager_node` | 미션 중단 및 자동 도킹 복귀 |
