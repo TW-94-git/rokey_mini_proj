@@ -64,6 +64,13 @@ flowchart TD
   colcon build --symlink-install && source install/setup.bash
   pytest -v src/mini_pjt/test src/solo_amr_mission/test/test_state_machine_and_control.py
   ```
+* **AMR(OAK-D) 카메라 확인**:
+  ```bash
+  ros2 run rqt_image_view rqt_image_view /robot4/oakd/rgb/image_raw --ros-args -p image_transport:=compressed
+  # Depth / 수신 주기 확인
+  ros2 run rqt_image_view rqt_image_view /robot4/oakd/stereo/image_raw
+  ros2 topic hz /robot4/oakd/rgb/image_raw/compressed
+  ```
 * **오프라인 시뮬레이션 데모**: `ros2 launch solo_amr_mission sim_demo.launch.py`
 * **미션 중단 & 자동 복귀**: `ros2 service call /mission/stop std_srvs/srv/Trigger {}`
 * **수동 도킹**: `ros2 action send_goal /robot4/dock irobot_create_msgs/action/Dock "{}"`

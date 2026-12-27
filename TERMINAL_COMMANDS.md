@@ -93,6 +93,20 @@ ros2 run rqt_image_view rqt_image_view /webcam/debug_image
 ```
 * *(미션 재시작 시 상단 새로고침 버튼(`⟳`) 클릭)*
 
+### 8-1단계. AMR(OAK-D) 카메라 화면 / 수신 확인 (필요 시)
+```bash
+source ~/.bashrc && source ~/venvs/rokey_venv/bin/activate
+export ROS_SUPER_CLIENT=False
+
+# RGB 화면 확인 (압축 전송 사용: 토픽 뒤에 /compressed를 붙이지 말고 파라미터로 지정)
+ros2 run rqt_image_view rqt_image_view /robot4/oakd/rgb/image_raw --ros-args -p image_transport:=compressed
+
+# (선택) 원본 RGB / Depth / 수신 주기 확인
+# ros2 run rqt_image_view rqt_image_view /robot4/oakd/rgb/image_raw
+# ros2 run rqt_image_view rqt_image_view /robot4/oakd/stereo/image_raw
+# ros2 topic hz /robot4/oakd/rgb/image_raw/compressed
+```
+
 ---
 
 ## 종료 / 복귀 / 수동 조종 (필요 시)
