@@ -152,6 +152,18 @@ flowchart TD
 | **장애물 데이터 경량화** | `/dummy/obstacles(_amr)` **2 Hz** 발행, 객체당 **8점 링(`96 bytes`)** | 3D 점군 대비 네트워크·Nav2 반영 부하 최소화 |
 | **연산 위치 분리** | RPi(센서·브리지·Discovery Server) / PC(`YOLO26`·`Nav2`·`RViz`·USB 웹캠) | 로봇 리소스 보호 및 웹캠 트래픽의 무선망 점유 제거 |
 
+### 3-7. 오탐지(False Positive) 방지 필터링
+
+| 조치 | 핵심 값 / 동작 | 효과 |
+| :--- | :--- | :--- |
+| **신뢰도 임계값 분리** | 웹캠 `conf_threshold: 0.70` / OAK-D `0.40` | 고정 웹캠 배경 오탐지 차단 및 추종 연속성 확보 |
+| **클래스 화이트/블랙리스트** | `target_classes: ['rc_car', 'car']` / `ignore_classes: ['dummy']` | `dummy`를 추종 타겟에서 제외하고 장애물로만 발행 |
+| **웹캠 ROI 다각형 필터** | `roi_polygon` (`set_webcam_roi.py`), BBox 하단 중앙 기준 | 화면 외곽·벽·테이프 오탐지 차단 |
+| **최대 BBox 면적 제한** | `max_car_area_ratio: 0.025` (화면 면적 2.5% 이하만 허용) | 사람·터틀봇4 등 큰 물체의 `rc_car` 오인식 제거 |
+| **다중 프레임 연속 판정** | 웹캠 **5프레임 연속** / OAK-D **3프레임 연속** | 단발성 오탐지로 인한 오출동·오전환 방지 |
+| **`ByteTrack` ID 고정** | 기존 `active_track_id` 우선 유지 (`lost_reset_frames: 15`) | 복수 후보 검출 시 타겟 튐 방지 |
+| **Depth 중앙 40% 중앙값** | `patch_ratio: 0.40` 중앙값 역투영 | BBox 테두리 벽·바닥 노이즈 배제 |
+
 ---
 
 ## 🛠️ 4. 개발 환경 및 사용 장비
