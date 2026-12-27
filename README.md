@@ -51,6 +51,13 @@
 
 ### 2-2. 알고리즘 플로우 차트 (Logic Flow)
 
+<p align="center">
+  <img src="./assets/system_flowchart.jpg" width="760" alt="TurtleBot4 RC카 자율 추종 시스템 플로우차트">
+</p>
+
+<details>
+<summary>Mermaid 원본 보기</summary>
+
 ```mermaid
 flowchart TD
     INIT["초기화 (setInitialPose · waitUntilNav2Active)"] --> WAIT
@@ -67,6 +74,8 @@ flowchart TD
     DOCK["RETURN_AND_DOCK"] -->|"DOCK_OK"| WAIT
     DOCK -->|"DOCK_FAIL"| STOP["STOP (안전 정지)"]
 ```
+
+</details>
 
 ---
 
