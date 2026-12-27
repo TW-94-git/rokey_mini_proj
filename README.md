@@ -1,7 +1,8 @@
 # 🤖 turtlebot4_tracking
 
 > **고정 웹캠 · TurtleBot4 · Nav2 기반 RC카 자율 출동·탐색·추종·도킹 시스템**  
-> **인식(Vision) · 판단(State Machine) · 회피(Nav2 Costmap) · 제어(Follow & Safety)** 4계층 폐루프 아키텍처 기반 ROS 2 Jazzy 프로젝트
+> **인식(Vision) · 판단(State Machine) · 회피(Nav2 Costmap) · 제어(Follow & Safety)**
+> 4계층 폐루프 아키텍처 기반 ROS 2 Jazzy 프로젝트
 
 <p align="center">
   <img src="./assets/demo_banner.gif" alt="turtlebot4_tracking demo banner" width="760">
