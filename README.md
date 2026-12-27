@@ -76,6 +76,8 @@ flowchart TD
 
 ## 4. 사용해야 하는 터미널 & 실행 명령어 (Terminator 7분할 기준)
 
+![Terminator 7분할 레이아웃](assets/terminator_layout.png)
+
 | 순서 | 터미널 | 역할 | 실행 명령어 |
 | :---: | :--- | :--- | :--- |
 | **1** | `[6] Ping` | 로봇 연결 확인 | `ping -c 3 192.168.108.104` |
