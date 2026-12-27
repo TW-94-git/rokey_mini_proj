@@ -1,5 +1,8 @@
 """AMR OAK-D RGB+Depth synchronized YOLO26s node for solo mission."""
 
+import math
+import struct
+import time
 from typing import List, Optional, Tuple
 
 from cv_bridge import CvBridge
@@ -8,7 +11,7 @@ import numpy as np
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
-from sensor_msgs.msg import CameraInfo, CompressedImage, Image
+from sensor_msgs.msg import CameraInfo, CompressedImage, Image, PointCloud2, PointField
 from vision_msgs.msg import Detection2DArray, Detection3DArray
 
 from mini_pjt.vision_utils import (
@@ -83,6 +86,13 @@ class SoloAmrVisionNode(Node):
 
         self.pub_2d = self.create_publisher(Detection2DArray, '/rc_car/detection_2d', reliable_qos)
         self.pub_3d = self.create_publisher(Detection3DArray, '/rc_car/detection_3d', reliable_qos)
+        dummy_qos = QoSProfile(
+            reliability=ReliabilityPolicy.RELIABLE,
+            history=HistoryPolicy.KEEP_LAST,
+            depth=1,
+        )
+        self.pub_dummy_cloud = self.create_publisher(PointCloud2, '/dummy/obstacles_amr', dummy_qos)
+        self._last_dummy_pub_time = 0.0
         self.create_subscription(CameraInfo, info_topic, self._on_camera_info, sensor_qos)
 
         rgb_type = CompressedImage if use_comp else Image
@@ -143,6 +153,58 @@ class SoloAmrVisionNode(Node):
                 self.pub_3d.publish(
                     build_detection_3d_array(det3d_items, stamp, self.camera_frame_id or frame_id)
                 )
+
+        # Publish AMR-detected low dummy obstacles (2 Hz) for Nav2 costmap avoidance
+        if self.K is not None:
+            now_mono = time.monotonic()
+            if now_mono - self._last_dummy_pub_time >= 0.5:
+                self._last_dummy_pub_time = now_mono
+                ignore_set = {c.strip().lower() for c in self.ignore_classes}
+                rgb_shape = (bgr.shape[0], bgr.shape[1])
+                dummy_items: List[Detection3DItem] = []
+                for det in raw:
+                    if det.class_name.strip().lower() in ignore_set:
+                        item = localize_detection_3d(
+                            det, depth, self.K, patch_ratio=self.patch_ratio, rgb_shape=rgb_shape
+                        )
+                        if item is not None:
+                            dummy_items.append(item)
+                if dummy_items:
+                    cam_frame = self.camera_frame_id or frame_id
+                    self.pub_dummy_cloud.publish(
+                        self._build_dummy_pointcloud_cam(dummy_items, stamp, cam_frame)
+                    )
+
+    @staticmethod
+    def _build_dummy_pointcloud_cam(
+        items: List[Detection3DItem], stamp, frame_id: str, radius: float = 0.20
+    ) -> PointCloud2:
+        """Build horizontal ring PointCloud2 in camera optical frame (X right, Y down, Z forward)."""
+        pts_bytes = bytearray()
+        count = 0
+        for item in items:
+            for k in range(8):
+                ang = (2.0 * math.pi * k) / 8.0
+                px = item.x + radius * math.cos(ang)
+                pz = item.z + radius * math.sin(ang)
+                pts_bytes.extend(struct.pack('<fff', px, item.y, pz))
+                count += 1
+        cloud = PointCloud2()
+        cloud.header.stamp = stamp
+        cloud.header.frame_id = frame_id
+        cloud.height = 1
+        cloud.width = count
+        cloud.fields = [
+            PointField(name='x', offset=0, datatype=PointField.FLOAT32, count=1),
+            PointField(name='y', offset=4, datatype=PointField.FLOAT32, count=1),
+            PointField(name='z', offset=8, datatype=PointField.FLOAT32, count=1),
+        ]
+        cloud.is_bigendian = False
+        cloud.point_step = 12
+        cloud.row_step = 12 * count
+        cloud.is_dense = True
+        cloud.data = bytes(pts_bytes)
+        return cloud
 
 
 def main(args=None) -> None:

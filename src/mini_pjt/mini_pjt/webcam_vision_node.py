@@ -45,6 +45,7 @@ class WebcamVisionNode(Node):
         self.declare_parameter('roi_polygon', rclpy.Parameter.Type.DOUBLE_ARRAY)
         self.declare_parameter('homography_matrix', rclpy.Parameter.Type.DOUBLE_ARRAY)
         self.declare_parameter('show_dummy_debug', True)
+        self.declare_parameter('max_car_area_ratio', 0.025)
 
         self.target_classes = list(self.get_parameter('target_classes').value)
         self.ignore_classes = list(self.get_parameter('ignore_classes').value)
@@ -55,6 +56,7 @@ class WebcamVisionNode(Node):
             np.array(h_vals, dtype=np.float64).reshape(3, 3) if len(h_vals) == 9 else None
         )
         self.show_dummy_debug = bool(self.get_parameter('show_dummy_debug').value)
+        self.max_car_area_ratio = float(self.get_parameter('max_car_area_ratio').value)
 
         if detector is not None:
             self.detector = detector
@@ -172,7 +174,7 @@ class WebcamVisionNode(Node):
 
     @staticmethod
     def _build_dummy_pointcloud(
-        centers_xy: List[Tuple[float, float]], stamp, radius: float = 0.15
+        centers_xy: List[Tuple[float, float]], stamp, radius: float = 0.20
     ) -> PointCloud2:
         pts_bytes = bytearray()
         count = 0
@@ -221,8 +223,15 @@ class WebcamVisionNode(Node):
         raw = self.detector.detect(bgr, self.conf_threshold)
         raw_in_roi = [d for d in raw if self._inside_roi(d, roi_pts)]
 
+        img_area = float(w * h)
+        raw_filtered = [
+            d for d in raw_in_roi
+            if d.class_name.strip().lower() not in {c.strip().lower() for c in self.target_classes}
+            or (self.max_car_area_ratio <= 0.0 or (d.area / img_area) <= self.max_car_area_ratio)
+        ]
+
         targets, primary, _ = select_target_detections(
-            raw_in_roi, target_classes=self.target_classes, ignore_classes=self.ignore_classes
+            raw_filtered, target_classes=self.target_classes, ignore_classes=self.ignore_classes
         )
         self.pub_det.publish(build_detection_2d_array(targets, stamp, frame_id))
 
