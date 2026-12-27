@@ -1,11 +1,14 @@
 """Shared vision geometry, YOLO wrapper, and message conversion helpers."""
 
 from dataclasses import dataclass
+import math
 from pathlib import Path
+import struct
 from typing import Iterable, List, Optional, Protocol, Tuple
 
 import cv2
 import numpy as np
+from sensor_msgs.msg import PointCloud2, PointField
 from vision_msgs.msg import (
     Detection2D,
     Detection2DArray,
@@ -330,6 +333,49 @@ def build_detection_3d_array(
         msg.results.append(hyp)
         arr.detections.append(msg)
     return arr
+
+
+def build_ring_pointcloud2(
+    centers_xyz: Iterable[Tuple[float, float, float]],
+    stamp,
+    frame_id: str,
+    radius: float = 0.20,
+    plane: str = 'xy',
+    num_points: int = 8,
+) -> PointCloud2:
+    """Build a horizontal ring PointCloud2 around each center point.
+
+    plane='xy' expands around (x, y) at fixed z (map frame).
+    plane='xz' expands around (x, z) at fixed y (camera optical frame).
+    """
+    pts_bytes = bytearray()
+    count = 0
+    for cx, cy, cz in centers_xyz:
+        for k in range(num_points):
+            ang = (2.0 * math.pi * k) / float(num_points)
+            dx = radius * math.cos(ang)
+            dy = radius * math.sin(ang)
+            if plane == 'xz':
+                pts_bytes.extend(struct.pack('<fff', cx + dx, cy, cz + dy))
+            else:
+                pts_bytes.extend(struct.pack('<fff', cx + dx, cy + dy, cz))
+            count += 1
+    cloud = PointCloud2()
+    cloud.header.stamp = stamp
+    cloud.header.frame_id = frame_id
+    cloud.height = 1
+    cloud.width = count
+    cloud.fields = [
+        PointField(name='x', offset=0, datatype=PointField.FLOAT32, count=1),
+        PointField(name='y', offset=4, datatype=PointField.FLOAT32, count=1),
+        PointField(name='z', offset=8, datatype=PointField.FLOAT32, count=1),
+    ]
+    cloud.is_bigendian = False
+    cloud.point_step = 12
+    cloud.row_step = 12 * count
+    cloud.is_dense = True
+    cloud.data = bytes(pts_bytes)
+    return cloud
 
 
 def decode_compressed_bgr(data: bytes) -> Optional[np.ndarray]:

@@ -1,6 +1,7 @@
 """ROS 2 AMR Controller Node using TurtleBot4Navigator (Undock, Nav2, Step-Search, Follow, Dock)."""
 
 import threading
+import time
 from typing import Optional, Tuple
 
 from geometry_msgs.msg import PoseStamped, TwistStamped
@@ -52,7 +53,7 @@ class AmrControllerNode(Node):
         self.declare_parameter('init_pose_on_start', True)
         self.declare_parameter('initial_pose_x', 0.0)
         self.declare_parameter('initial_pose_y', 0.0)
-        self.declare_parameter('desired_distance_m', 0.80)
+        self.declare_parameter('desired_distance_m', 0.60)
         self.declare_parameter('target_lost_stop_sec', 0.50)
         self.declare_parameter('step_angle_deg', 30.0)
         self.declare_parameter('spin_speed_rad_s', 0.60)
@@ -85,6 +86,7 @@ class AmrControllerNode(Node):
         self._smoothed_vx: float = 0.0
         self._smoothed_wz: float = 0.0
         self._pending_return_nav = False
+        self._cancel_requested = False
         self._nav_lock = threading.Lock()
         self._nav2_ready = False
 
@@ -169,11 +171,8 @@ class AmrControllerNode(Node):
 
     def _cancel_active_nav_if_needed(self) -> None:
         if self.navigator is not None and not self.sim_mode:
-            try:
-                if not self.navigator.isTaskComplete():
-                    self.navigator.cancelTask()
-            except Exception:
-                pass
+            # Signal worker thread to cancel while holding _nav_lock (avoids concurrent access).
+            self._cancel_requested = True
 
     def _on_state(self, msg: String) -> None:
         try:
@@ -314,7 +313,17 @@ class AmrControllerNode(Node):
                 if not self._nav2_ready:
                     self.navigator.waitUntilNav2Active()
                     self._nav2_ready = True
+                self._cancel_requested = False
                 self.navigator.startToPose(pose)
+                while not self.navigator.isTaskComplete():
+                    if self._cancel_requested:
+                        self.navigator.cancelTask()
+                        self._cancel_requested = False
+                        return
+                    time.sleep(0.05)
+                if self._cancel_requested:
+                    self._cancel_requested = False
+                    return
                 result = self.navigator.getResult()
                 succeeded = (result == TaskResult.SUCCEEDED) if TaskResult is not None else True
                 if self.state == MissionState.RETURN_AND_DOCK and self._pending_return_nav:
@@ -331,7 +340,11 @@ class AmrControllerNode(Node):
                     self._emit_result('NAV_OK' if succeeded else 'NAV_FAIL')
             except Exception as exc:
                 self.get_logger().error(f'Nav2 startToPose failed: {exc}')
-                self._emit_result('NAV_FAIL')
+                if self.state == MissionState.RETURN_AND_DOCK:
+                    self._pending_return_nav = False
+                    self._emit_result('DOCK_FAIL')
+                else:
+                    self._emit_result('NAV_FAIL')
 
     def _on_sim_nav_status(self, msg: String) -> None:
         status = msg.data.strip().upper()

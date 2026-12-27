@@ -69,17 +69,23 @@ class MissionManagerNode(Node):
         prev = self._last_published_state
         self._last_published_state = self.fsm.state
 
+        if self.fsm.state == MissionState.WAIT_WEBCAM and prev != MissionState.WAIT_WEBCAM:
+            self.latest_webcam_point = None
+
         if self.fsm.state == MissionState.NAV_TO_GOAL:
             if self.latest_webcam_point is not None:
                 wx, wy = self.latest_webcam_point
-                dist = math.hypot(wx, wy)
+                ox = float(self.get_parameter('dock_goal_x').value)
+                oy = float(self.get_parameter('dock_goal_y').value)
+                dx, dy = wx - ox, wy - oy
+                dist = math.hypot(dx, dy)
                 standoff = 0.30
                 if dist > standoff + 0.15:
                     scale = (dist - standoff) / dist
-                    gx, gy = wx * scale, wy * scale
+                    gx, gy = ox + dx * scale, oy + dy * scale
                 else:
                     gx, gy = wx, wy
-                gyaw = math.atan2(wy, wx)
+                gyaw = math.atan2(dy, dx) if dist > 1e-6 else 0.0
                 self.get_logger().info(
                     f'Using webcam map point ({wx:.2f}, {wy:.2f}) -> goal: ({gx:.2f}, {gy:.2f})'
                 )

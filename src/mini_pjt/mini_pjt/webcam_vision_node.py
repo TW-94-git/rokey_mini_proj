@@ -1,10 +1,8 @@
 """Fixed webcam YOLO26n node (supports ROS image topic, USB device, or IP-cam URL)."""
 
-import math
 from pathlib import Path
-import struct
 import time
-from typing import List, Optional, Sequence, Tuple
+from typing import List, Optional, Tuple
 
 import cv2
 from cv_bridge import CvBridge
@@ -14,13 +12,14 @@ import rclpy
 from rclpy.exceptions import ParameterUninitializedException
 from rclpy.node import Node
 from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
-from sensor_msgs.msg import Image, PointCloud2, PointField
+from sensor_msgs.msg import Image, PointCloud2
 from vision_msgs.msg import Detection2DArray
 
 from mini_pjt.vision_utils import (
     DetectorBackend,
     UltralyticsDetector,
     build_detection_2d_array,
+    build_ring_pointcloud2,
     resolve_weight_path,
     select_target_detections,
 )
@@ -49,6 +48,8 @@ class WebcamVisionNode(Node):
 
         self.target_classes = list(self.get_parameter('target_classes').value)
         self.ignore_classes = list(self.get_parameter('ignore_classes').value)
+        self._target_set = {c.strip().lower() for c in self.target_classes}
+        self._ignore_set = {c.strip().lower() for c in self.ignore_classes}
         self.conf_threshold = float(self.get_parameter('conf_threshold').value)
         self.roi_polygon: List[float] = self._get_float_list_param('roi_polygon')
         h_vals = self._get_float_list_param('homography_matrix')
@@ -176,31 +177,8 @@ class WebcamVisionNode(Node):
     def _build_dummy_pointcloud(
         centers_xy: List[Tuple[float, float]], stamp, radius: float = 0.20
     ) -> PointCloud2:
-        pts_bytes = bytearray()
-        count = 0
-        for cx, cy in centers_xy:
-            for k in range(8):
-                ang = (2.0 * math.pi * k) / 8.0
-                px = cx + radius * math.cos(ang)
-                py = cy + radius * math.sin(ang)
-                pts_bytes.extend(struct.pack('<fff', px, py, 0.20))
-                count += 1
-        cloud = PointCloud2()
-        cloud.header.stamp = stamp
-        cloud.header.frame_id = 'map'
-        cloud.height = 1
-        cloud.width = count
-        cloud.fields = [
-            PointField(name='x', offset=0, datatype=PointField.FLOAT32, count=1),
-            PointField(name='y', offset=4, datatype=PointField.FLOAT32, count=1),
-            PointField(name='z', offset=8, datatype=PointField.FLOAT32, count=1),
-        ]
-        cloud.is_bigendian = False
-        cloud.point_step = 12
-        cloud.row_step = 12 * count
-        cloud.is_dense = True
-        cloud.data = bytes(pts_bytes)
-        return cloud
+        centers_xyz = [(cx, cy, 0.20) for cx, cy in centers_xy]
+        return build_ring_pointcloud2(centers_xyz, stamp, 'map', radius=radius, plane='xy')
 
     @staticmethod
     def _pixel_to_map(u: float, v: float, homography: np.ndarray) -> Optional[Tuple[float, float]]:
@@ -226,7 +204,7 @@ class WebcamVisionNode(Node):
         img_area = float(w * h)
         raw_filtered = [
             d for d in raw_in_roi
-            if d.class_name.strip().lower() not in {c.strip().lower() for c in self.target_classes}
+            if d.class_name.strip().lower() not in self._target_set
             or (self.max_car_area_ratio <= 0.0 or (d.area / img_area) <= self.max_car_area_ratio)
         ]
 
@@ -251,11 +229,9 @@ class WebcamVisionNode(Node):
         if self.homography is not None:
             now_mono = time.monotonic()
             if now_mono - self._last_dummy_pub_time >= 0.5:  # 2 Hz low-bandwidth update
-                self._last_dummy_pub_time = now_mono
-                ignore_set = {c.strip().lower() for c in self.ignore_classes}
                 dummy_pts: List[Tuple[float, float]] = []
                 for det in raw_in_roi:
-                    if det.class_name.strip().lower() in ignore_set:
+                    if det.class_name.strip().lower() in self._ignore_set:
                         xy = self._pixel_to_map(
                             0.5 * (det.x1 + det.x2), det.y2, self.homography
                         )
@@ -265,6 +241,7 @@ class WebcamVisionNode(Node):
                     self.pub_dummy_cloud.publish(
                         self._build_dummy_pointcloud(dummy_pts, stamp)
                     )
+                    self._last_dummy_pub_time = now_mono
 
         if self.pub_debug.get_subscription_count() == 0:
             return
@@ -274,9 +251,8 @@ class WebcamVisionNode(Node):
             cv2.polylines(vis, [roi_pts], isClosed=True, color=(255, 255, 0), thickness=2)
 
         if self.show_dummy_debug:
-            ignore_set = {c.strip().lower() for c in self.ignore_classes}
             for det in raw_in_roi:
-                if det.class_name.strip().lower() in ignore_set:
+                if det.class_name.strip().lower() in self._ignore_set:
                     cv2.rectangle(
                         vis,
                         (int(det.x1), int(det.y1)),

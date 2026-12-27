@@ -1,7 +1,5 @@
 """AMR OAK-D RGB+Depth synchronized YOLO26s node for solo mission."""
 
-import math
-import struct
 import time
 from typing import List, Optional, Tuple
 
@@ -11,7 +9,7 @@ import numpy as np
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
-from sensor_msgs.msg import CameraInfo, CompressedImage, Image, PointCloud2, PointField
+from sensor_msgs.msg import CameraInfo, CompressedImage, Image, PointCloud2
 from vision_msgs.msg import Detection2DArray, Detection3DArray
 
 from mini_pjt.vision_utils import (
@@ -20,6 +18,7 @@ from mini_pjt.vision_utils import (
     UltralyticsDetector,
     build_detection_2d_array,
     build_detection_3d_array,
+    build_ring_pointcloud2,
     decode_compressed_bgr,
     localize_detection_3d,
     resolve_weight_path,
@@ -55,6 +54,7 @@ class SoloAmrVisionNode(Node):
 
         self.target_classes = list(self.get_parameter('target_classes').value)
         self.ignore_classes = list(self.get_parameter('ignore_classes').value)
+        self._ignore_set = {c.strip().lower() for c in self.ignore_classes}
         self.conf_threshold = float(self.get_parameter('conf_threshold').value)
         self.patch_ratio = float(self.get_parameter('patch_ratio').value)
         self.lost_reset_frames = int(self.get_parameter('lost_reset_frames').value)
@@ -158,12 +158,10 @@ class SoloAmrVisionNode(Node):
         if self.K is not None:
             now_mono = time.monotonic()
             if now_mono - self._last_dummy_pub_time >= 0.5:
-                self._last_dummy_pub_time = now_mono
-                ignore_set = {c.strip().lower() for c in self.ignore_classes}
                 rgb_shape = (bgr.shape[0], bgr.shape[1])
                 dummy_items: List[Detection3DItem] = []
                 for det in raw:
-                    if det.class_name.strip().lower() in ignore_set:
+                    if det.class_name.strip().lower() in self._ignore_set:
                         item = localize_detection_3d(
                             det, depth, self.K, patch_ratio=self.patch_ratio, rgb_shape=rgb_shape
                         )
@@ -171,40 +169,11 @@ class SoloAmrVisionNode(Node):
                             dummy_items.append(item)
                 if dummy_items:
                     cam_frame = self.camera_frame_id or frame_id
+                    centers = [(it.x, it.y, it.z) for it in dummy_items]
                     self.pub_dummy_cloud.publish(
-                        self._build_dummy_pointcloud_cam(dummy_items, stamp, cam_frame)
+                        build_ring_pointcloud2(centers, stamp, cam_frame, radius=0.20, plane='xz')
                     )
-
-    @staticmethod
-    def _build_dummy_pointcloud_cam(
-        items: List[Detection3DItem], stamp, frame_id: str, radius: float = 0.20
-    ) -> PointCloud2:
-        """Build horizontal ring PointCloud2 in camera optical frame (X right, Y down, Z forward)."""
-        pts_bytes = bytearray()
-        count = 0
-        for item in items:
-            for k in range(8):
-                ang = (2.0 * math.pi * k) / 8.0
-                px = item.x + radius * math.cos(ang)
-                pz = item.z + radius * math.sin(ang)
-                pts_bytes.extend(struct.pack('<fff', px, item.y, pz))
-                count += 1
-        cloud = PointCloud2()
-        cloud.header.stamp = stamp
-        cloud.header.frame_id = frame_id
-        cloud.height = 1
-        cloud.width = count
-        cloud.fields = [
-            PointField(name='x', offset=0, datatype=PointField.FLOAT32, count=1),
-            PointField(name='y', offset=4, datatype=PointField.FLOAT32, count=1),
-            PointField(name='z', offset=8, datatype=PointField.FLOAT32, count=1),
-        ]
-        cloud.is_bigendian = False
-        cloud.point_step = 12
-        cloud.row_step = 12 * count
-        cloud.is_dense = True
-        cloud.data = bytes(pts_bytes)
-        return cloud
+                    self._last_dummy_pub_time = now_mono
 
 
 def main(args=None) -> None:
