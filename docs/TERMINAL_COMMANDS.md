@@ -2,7 +2,7 @@
 
 현재 Terminator 7분할 레이아웃(`[1]`~`[7]`) 기준으로 **1단계부터 순서대로** 그대로 실행하시면 됩니다.
 
-![Terminator 7분할 레이아웃](assets/terminator_layout.png)
+![Terminator 7분할 레이아웃](../assets/terminator_layout.png)
 
 ---
 

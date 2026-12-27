@@ -28,7 +28,7 @@
 
 | 자료 | 설명 | 링크 |
 | :--- | :--- | :--- |
-| **터미널 실행 가이드** | Terminator 7분할 레이아웃 기준 단계별 실행 명령어 | [`TERMINAL_COMMANDS.md`](./TERMINAL_COMMANDS.md) |
+| **터미널 실행 가이드** | Terminator 7분할 레이아웃 기준 단계별 실행 명령어 | [`docs/TERMINAL_COMMANDS.md`](./docs/TERMINAL_COMMANDS.md) |
 
 ---
 
@@ -96,7 +96,11 @@ flowchart TD
 ### 3-2. 로봇 3D 비전 & 객체인식 모델 비교 (`amr_vision_node`)
 - OAK-D `CompressedImage` RGB + `stereo/image_raw` Depth 동기화(`slop=0.1`, `queue_size=3`)
 - BBox 중앙 40% Depth 중앙값 + 카메라 내부 행렬 `K` 기반 3D 역투영 (`CUDA FP16` + `ByteTrack`)
-- 동일 데이터셋(`60 epochs`)으로 7개 YOLO 모델을 비교 학습한 결과입니다.
+- **AMR OAK-D (`amr_yolo26s_best.pt`, `19.4 MB`)**: `mAP@50-95` **1위(`0.9763`)**, **`F1 = 0.9936`**, **`45 epoch` 최단 수렴** — `yolo26m`/`yolo26l` 대비 절반 이하 크기로 실시간 추종에 최적
+- **고정 웹캠 (`webcam_yolo26n.pt`, `5.1 MB`)**: 초경량 모델 분리 적용으로 동시 실행 시 GPU/CPU 부하 최소화 (`10 FPS` 상시 감시)
+
+<details>
+<summary>📊 7개 YOLO 모델 비교 학습 그래프 및 상세 수치 펼치기</summary>
 
 <p align="center">
   <img src="./assets/yolo_model_comparison.png" width="760" alt="7 YOLO Models Training Convergence">
@@ -116,9 +120,7 @@ flowchart TD
 | 6 | `yolo26l` | `50` | `0.9936` | `0.9630` | `50.5 MB` | 모델 크기 대비 이득 없음 |
 | 7 | `yolo11m` | `52` | `0.9890` | `0.9628` | `38.6 MB` | 학습 곡선 변동성 존재 |
 
-**현재 모델 조합 선정 이유**
-- **AMR OAK-D (`amr_yolo26s_best.pt`, `19.4 MB`)**: `mAP@50-95` **1위(`0.9763`)**, **최저 Validation Box Loss(`0.2280`)**, **`45 epoch` 최단 최고 성능 수렴** — `yolo26m`(`42.0 MB`)·`yolo26l`(`50.5 MB`) 대비 절반 이하 크기로 실시간 `CUDA FP16 + ByteTrack` 추종에 최적
-- **고정 웹캠 (`webcam_yolo26n.pt`, `5.1 MB`)**: 초경량 모델 분리 적용으로 AMR 모델과 동시 실행 시 GPU/CPU 부하를 최소화하면서 `10 FPS` 상시 감시 유지
+</details>
 
 ### 3-3. 낮은 장애물 이중 인식 & Nav2 회피 (`dummy_layer`)
 - **이중 소스**: 웹캠(`/dummy/obstacles`, `map` 프레임) + OAK-D(`/dummy/obstacles_amr`, 카메라 광학 프레임) 2 Hz `PointCloud2` 발행 (`radius: 0.20m`)
@@ -139,7 +141,8 @@ flowchart TD
 | **Wi-Fi 환경 영상 지연 및 패킷 유실** | 원본 RGB 대역폭 과다 + `RELIABLE` 재전송 지연 + 디버그 이미지 상시 발행 | `CompressedImage` + `BEST_EFFORT` + `KEEP_LAST(1)` 적용, `/webcam/debug_image`는 구독자 있을 때만 발행 |
 | **회전 탐색 중 모션 블러로 인식률 저하** | 연속 회전 중 OAK-D 프레임 흐림 | 정지 관찰(`0.8s`) ↔ `30°` 회전 × 12스텝 탐색 구조로 전환 |
 
-### 3-6. 계산 속도 · 네트워크 · 데이터 절감 최적화
+<details>
+<summary>⚡ 계산 속도 · 네트워크 · 데이터 절감 최적화 (7개 항목)</summary>
 
 | 영역 | 적용 조치 | 효과 |
 | :--- | :--- | :--- |
@@ -151,7 +154,10 @@ flowchart TD
 | **장애물 데이터 경량화** | `/dummy/obstacles(_amr)` **2 Hz** 발행, 객체당 **8점 링(`96 bytes`)** | 3D 점군 대비 네트워크·Nav2 반영 부하 최소화 |
 | **연산 위치 분리** | RPi(센서·브리지·Discovery Server) / PC(`YOLO26`·`Nav2`·`RViz`·USB 웹캠) | 로봇 리소스 보호 및 웹캠 트래픽의 무선망 점유 제거 |
 
-### 3-7. 오탐지(False Positive) 방지 필터링
+</details>
+
+<details>
+<summary>🛡️ 오탐지(False Positive) 방지 필터링 (7개 항목)</summary>
 
 | 조치 | 핵심 값 / 동작 | 효과 |
 | :--- | :--- | :--- |
@@ -162,6 +168,8 @@ flowchart TD
 | **다중 프레임 연속 판정** | 웹캠 **5프레임 연속** / OAK-D **3프레임 연속** | 단발성 오탐지로 인한 오출동·오전환 방지 |
 | **`ByteTrack` ID 고정** | 기존 `active_track_id` 우선 유지 (`lost_reset_frames: 15`) | 복수 후보 검출 시 타겟 튐 방지 |
 | **Depth 중앙 40% 중앙값** | `patch_ratio: 0.40` 중앙값 역투영 | BBox 테두리 벽·바닥 노이즈 배제 |
+
+</details>
 
 ---
 
@@ -207,7 +215,7 @@ pytest -v src/mini_pjt/test src/amr_mission/test
 | **7** | `[7] Extra` | 미션 실행 | `ros2 launch amr_mission real_mission.launch.py robot_namespace:=/robot4 use_compressed:=true` |
 | **8** | `[1] TeleOps` | 웹캠 인식 화면 확인 | `ros2 run rqt_image_view rqt_image_view /webcam/debug_image` |
 
-> 전체 복붙용 명령어(`source` 환경 설정 및 전체 경로 포함)는 [`TERMINAL_COMMANDS.md`](./TERMINAL_COMMANDS.md)에서 확인하세요.
+> 전체 복붙용 명령어(`source` 환경 설정 및 전체 경로 포함)는 [`docs/TERMINAL_COMMANDS.md`](./docs/TERMINAL_COMMANDS.md)에서 확인하세요.
 
 ### Step 3. 카메라 확인 / 오프라인 데모 / 복귀·비상 조종
 * **AMR(OAK-D) 카메라 확인**:
@@ -230,6 +238,7 @@ pytest -v src/mini_pjt/test src/amr_mission/test
 ```text
 rokey_mini_proj/
 ├── assets/                          # README 배너 GIF, 모델 비교 차트, Terminator 레이아웃
+├── docs/                            # 터미널 실행 가이드 (TERMINAL_COMMANDS.md)
 ├── maps/                            # SLAM 지도 (map.yaml, map.pgm)
 ├── src/
 │   ├── mini_pjt/                    # 비전 인식 패키지 (웹캠 호모그래피, OAK-D 3D, YOLO 가중치)
@@ -244,7 +253,6 @@ rokey_mini_proj/
 │       ├── config/                  # mission_params.yaml, nav2_with_dummy.yaml
 │       ├── launch/                  # real_mission.launch.py, sim_demo.launch.py
 │       └── amr_mission/             # state_machine, follow_controller, manager, controller, sim_environment
-├── TERMINAL_COMMANDS.md
 └── README.md
 ```
 
