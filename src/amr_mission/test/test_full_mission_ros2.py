@@ -28,14 +28,13 @@ def test_end_to_end_ros2_mission_sim():
         executor.add_node(n)
 
     try:
-        # Spin until the robot completes WAIT_WEBCAM -> UNDOCK -> NAV_TO_GOAL -> SEARCH -> FOLLOW
+        # Spin until the robot completes WAIT_WEBCAM -> UNDOCK -> NAV_TO_GOAL -> (SEARCH ->) FOLLOW
         deadline = time.monotonic() + 8.0
         while time.monotonic() < deadline and 'FOLLOW' not in states_seen:
             executor.spin_once(timeout_sec=0.05)
 
         assert 'UNDOCK' in states_seen
         assert 'NAV_TO_GOAL' in states_seen
-        assert 'SEARCH' in states_seen
         assert 'FOLLOW' in states_seen
 
         # Request stop via service -> RETURN_AND_DOCK -> WAIT_WEBCAM

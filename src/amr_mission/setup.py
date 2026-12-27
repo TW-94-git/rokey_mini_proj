@@ -2,7 +2,7 @@ from glob import glob
 import os
 from setuptools import find_packages, setup
 
-package_name = 'solo_amr_mission'
+package_name = 'amr_mission'
 
 setup(
     name=package_name,
@@ -23,9 +23,9 @@ setup(
     tests_require=['pytest'],
     entry_points={
         'console_scripts': [
-            'mission_manager_node = solo_amr_mission.mission_manager_node:main',
-            'amr_controller_node = solo_amr_mission.amr_controller_node:main',
-            'sim_environment_node = solo_amr_mission.sim_environment_node:main',
+            'mission_manager_node = amr_mission.mission_manager_node:main',
+            'amr_controller_node = amr_mission.amr_controller_node:main',
+            'sim_environment_node = amr_mission.sim_environment_node:main',
         ],
     },
 )

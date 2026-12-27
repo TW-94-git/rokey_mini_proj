@@ -28,7 +28,6 @@
 
 | 자료 | 설명 | 링크 |
 | :--- | :--- | :--- |
-| **아키텍처 및 데이터 흐름** | 노드 구조, 토픽/서비스 설계 및 상태 전이 상세 | [`PROJECT_ARCHITECTURE_AND_FLOW.md`](./PROJECT_ARCHITECTURE_AND_FLOW.md) |
 | **터미널 실행 가이드** | Terminator 7분할 레이아웃 기준 단계별 실행 명령어 | [`TERMINAL_COMMANDS.md`](./TERMINAL_COMMANDS.md) |
 
 ---
@@ -48,7 +47,7 @@
 - **실시간 추종 및 안전 제어**:
   - `NAV_TO_GOAL` 도중 OAK-D 3프레임 포착 시 정지 없이 즉시 `FOLLOW` 전환
   - 20 Hz Soft-Deadband P제어 + EMA 스무딩으로 `0.60m` 유지, 후진 금지(`linear.x ≥ 0`), `0.5s` 안전 정지 워치독 적용
-- **단위 테스트**: `pytest` 2개 스위트 **`7 passed (0.58 s)`**
+- **단위 · 통합 테스트**: `pytest` 3개 스위트 **`8 passed`** (오프라인 시뮬레이션 E2E 포함)
 
 ---
 
@@ -182,12 +181,12 @@ flowchart TD
 
 ## ▶️ 5. 빌드 및 실행 방법
 
-### Step 1. 빌드 및 단위 테스트
+### Step 1. 빌드 및 단위 · 통합 테스트
 ```bash
 cd <WORKSPACE_DIR>
 source /opt/ros/jazzy/setup.bash
 colcon build --symlink-install && source install/setup.bash
-pytest -v src/mini_pjt/test src/amr_mission/test/test_state_machine_and_control.py
+pytest -v src/mini_pjt/test src/amr_mission/test
 ```
 
 ### Step 2. Terminator 7분할 레이아웃 & 실행 순서
@@ -244,8 +243,7 @@ rokey_mini_proj/
 │   └── amr_mission/            # 판단·제어·Nav2 설정·런치 패키지
 │       ├── config/                  # mission_params.yaml, nav2_with_dummy.yaml
 │       ├── launch/                  # real_mission.launch.py, sim_demo.launch.py
-│       └── amr_mission/        # state_machine, follow_controller, manager, controller
-├── PROJECT_ARCHITECTURE_AND_FLOW.md
+│       └── amr_mission/             # state_machine, follow_controller, manager, controller, sim_environment
 ├── TERMINAL_COMMANDS.md
 └── README.md
 ```
