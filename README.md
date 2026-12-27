@@ -107,15 +107,15 @@ flowchart TD
   <img src="./assets/yolo_multiview_comparison.png" width="760" alt="7 YOLO Models Multi-Dimensional Comparison">
 </p>
 
-| 순위 | 모델 | Best Ep | mAP@50-95 도달(`≥0.95`) | Precision | Recall | F1 | mAP@50 | mAP@50-95 | Min Val Loss | 후반 15Ep Std | 가중치 | 비고 |
-| :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| **1** | **`yolo26s`** | **`45`** | **`31 Ep`** | `0.9947` | `0.9925` | **`0.9936`** | `0.9996` | **`0.9763`** | **`0.2280`** | `0.0101` | **`19.4 MB`** | **채택 (`amr_yolo26s_best.pt`)** |
-| 2 | `yolov8s` | `58` | `33 Ep` | `0.9927` | `0.9874` | `0.9900` | `0.9988` | `0.9756` | `0.2399` | `0.0135` | `21.5 MB` | 근소한 차이로 2위 |
-| 3 | `yolo26m` | `58` | `31 Ep` | `0.9969` | `0.9884` | `0.9927` | `0.9997` | `0.9718` | `0.2538` | `0.0071` | `42.0 MB` | 용량 2배 이상, 과적합 경향 |
-| 4 | `yolov9s` | `50` | `35 Ep` | `0.9951` | `0.9857` | `0.9903` | `0.9956` | `0.9689` | `0.2506` | `0.0081` | `14.5 MB` | 초반 수렴 진동이 큰 편 |
-| 5 | `yolo11s` | `59` | `41 Ep` | `0.9796` | `0.9959` | `0.9877` | `0.9994` | `0.9642` | `0.2769` | `0.0081` | `18.3 MB` | Recall은 높으나 정밀도 낮음 |
-| 6 | `yolo26l` | `50` | `44 Ep` | `0.9935` | `0.9937` | `0.9936` | `0.9998` | `0.9630` | `0.2942` | `0.0164` | `50.5 MB` | 모델 크기 대비 이득 없음 |
-| 7 | `yolo11m` | `52` | `45 Ep` | `0.9902` | `0.9879` | `0.9890` | `0.9991` | `0.9628` | `0.2783` | `0.0235` | `38.6 MB` | 학습 곡선 변동성 존재 |
+| 순위 | 모델 | Best Ep | F1 | mAP@50-95 | 가중치 | 비고 |
+| :---: | :--- | :---: | :---: | :---: | :---: | :--- |
+| **1** | **`yolo26s`** | **`45`** | **`0.9936`** | **`0.9763`** | **`19.4 MB`** | **채택 (`amr_yolo26s_best.pt`)** |
+| 2 | `yolov8s` | `58` | `0.9900` | `0.9756` | `21.5 MB` | 근소한 차이로 2위 |
+| 3 | `yolo26m` | `58` | `0.9927` | `0.9718` | `42.0 MB` | 용량 2배 이상, 과적합 경향 |
+| 4 | `yolov9s` | `50` | `0.9903` | `0.9689` | `14.5 MB` | 초반 수렴 진동이 큰 편 |
+| 5 | `yolo11s` | `59` | `0.9877` | `0.9642` | `18.3 MB` | Recall 우수, 정밀도 낮음 |
+| 6 | `yolo26l` | `50` | `0.9936` | `0.9630` | `50.5 MB` | 모델 크기 대비 이득 없음 |
+| 7 | `yolo11m` | `52` | `0.9890` | `0.9628` | `38.6 MB` | 학습 곡선 변동성 존재 |
 
 **현재 모델 조합 선정 이유**
 - **AMR OAK-D (`amr_yolo26s_best.pt`, `19.4 MB`)**: `mAP@50-95` **1위(`0.9763`)**, **최저 Validation Box Loss(`0.2280`)**, **`45 epoch` 최단 최고 성능 수렴** — `yolo26m`(`42.0 MB`)·`yolo26l`(`50.5 MB`) 대비 절반 이하 크기로 실시간 `CUDA FP16 + ByteTrack` 추종에 최적
@@ -166,23 +166,25 @@ colcon build --symlink-install && source install/setup.bash
 pytest -v src/mini_pjt/test src/amr_mission/test/test_state_machine_and_control.py
 ```
 
-### Step 2. Terminator 7분할 레이아웃 & 단계별 실행
+### Step 2. Terminator 7분할 레이아웃 & 실행 순서
 
 <p align="center">
   <img src="./assets/terminator_layout.png" width="760" alt="Terminator 7분할 레이아웃">
 </p>
 
-| 순서 | 터미널 | 역할 | 실행 명령어 |
+| 순서 | 터미널 | 역할 | 핵심 명령어 |
 | :---: | :--- | :--- | :--- |
 | **1** | `[6] Ping` | 로봇 연결 확인 | `ping -c 3 192.168.108.104` |
-| **2** | `[5] SSH` | `/scan` 확인 (안 뜨면 서비스 재시작) | `source ~/.bashrc && source ~/venvs/rokey_venv/bin/activate && export ROS_SUPER_CLIENT=False`<br>`ros2 daemon stop && ros2 daemon start && ros2 topic hz /robot4/scan`<br>*(안 뜨면 `ssh ubuntu@192.168.108.104` → `turtlebot4-service-restart`)* |
-| **3** | `[7] Extra` | 언도킹 (Undock) | `export ROS_SUPER_CLIENT=False`<br>`ros2 action send_goal /robot4/undock irobot_create_msgs/action/Undock "{}"` |
-| **4** | `[2] Local` | 지도 & AMCL | `source ~/.bashrc && source ~/venvs/rokey_venv/bin/activate && export ROS_SUPER_CLIENT=False`<br>`ros2 launch turtlebot4_navigation localization.launch.py namespace:=/robot4 map:=<WORKSPACE_DIR>/maps/map.yaml` |
-| **5** | `[3] Rviz` | RViz 실행 & `2D Pose Estimate` | `source ~/.bashrc && source ~/venvs/rokey_venv/bin/activate && export ROS_SUPER_CLIENT=False`<br>`ros2 launch turtlebot4_viz view_navigation.launch.py namespace:=/robot4` |
-| **5-1** | `[1] TeleOps` | *(최초 1회)* 4점 호모그래피 보정 / *(선택)* ROI 지정 | `source ~/.bashrc && source ~/venvs/rokey_venv/bin/activate && export ROS_SUPER_CLIENT=False`<br>`python3 <WORKSPACE_DIR>/src/mini_pjt/mini_pjt/calibrate_webcam_homography.py`<br>*(선택: `python3 <WORKSPACE_DIR>/src/mini_pjt/mini_pjt/set_webcam_roi.py`)* |
-| **6** | `[4] Nav` | Nav2 실행 (`dummy_layer` costmap 포함) | `source ~/.bashrc && source ~/venvs/rokey_venv/bin/activate && export ROS_SUPER_CLIENT=False`<br>`ros2 launch turtlebot4_navigation nav2.launch.py namespace:=/robot4 params_file:=<WORKSPACE_DIR>/src/amr_mission/config/nav2_with_dummy.yaml` |
-| **7** | `[7] Extra` | 미션 실행 | `source ~/.bashrc && source ~/venvs/rokey_venv/bin/activate`<br>`source ~/turtlebot4_ws/install/setup.bash`<br>`source <WORKSPACE_DIR>/install/setup.bash`<br>`export ROS_SUPER_CLIENT=False`<br>`ros2 launch amr_mission real_mission.launch.py robot_namespace:=/robot4 use_compressed:=true` |
-| **8** | `[1] TeleOps` | 웹캠 인식 화면 (`rqt_image_view`) | `source ~/.bashrc && source ~/venvs/rokey_venv/bin/activate && export ROS_SUPER_CLIENT=False`<br>`ros2 run rqt_image_view rqt_image_view /webcam/debug_image` |
+| **2** | `[5] SSH` | `/scan` 확인 (안 뜨면 서비스 재시작) | `ros2 topic hz /robot4/scan` |
+| **3** | `[7] Extra` | 언도킹 (Undock) | `ros2 action send_goal /robot4/undock irobot_create_msgs/action/Undock "{}"` |
+| **4** | `[2] Local` | 지도 & AMCL | `ros2 launch turtlebot4_navigation localization.launch.py namespace:=/robot4 map:=maps/map.yaml` |
+| **5** | `[3] Rviz` | RViz 실행 & `2D Pose Estimate` | `ros2 launch turtlebot4_viz view_navigation.launch.py namespace:=/robot4` |
+| **5-1** | `[1] TeleOps` | *(최초 1회)* 호모그래피 보정 / ROI 지정 | `calibrate_webcam_homography.py` *(선택: `set_webcam_roi.py`)* |
+| **6** | `[4] Nav` | Nav2 실행 (`dummy_layer` costmap) | `ros2 launch turtlebot4_navigation nav2.launch.py namespace:=/robot4 params_file:=src/amr_mission/config/nav2_with_dummy.yaml` |
+| **7** | `[7] Extra` | 미션 실행 | `ros2 launch amr_mission real_mission.launch.py robot_namespace:=/robot4 use_compressed:=true` |
+| **8** | `[1] TeleOps` | 웹캠 인식 화면 확인 | `ros2 run rqt_image_view rqt_image_view /webcam/debug_image` |
+
+> 전체 복붙용 명령어(`source` 환경 설정 및 전체 경로 포함)는 [`TERMINAL_COMMANDS.md`](./TERMINAL_COMMANDS.md)에서 확인하세요.
 
 ### Step 3. 카메라 확인 / 오프라인 데모 / 복귀·비상 조종
 * **AMR(OAK-D) 카메라 확인**:
