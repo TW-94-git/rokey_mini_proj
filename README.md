@@ -34,20 +34,10 @@
 
 ## ✨ 1. 프로젝트 개요 및 핵심 결과
 
-고정 USB 웹캠과 TurtleBot4(`OAK-D`, `Nav2`, `AMCL`, `Create 3`)를 연동하여 **RC카 출현 감지 → 호모그래피 기반 `map` 좌표 출동 → LiDAR 빔 아래 낮은 `dummy` 장애물 회피 → 즉시 접근·추종(`0.60m`) → 소실 시 이동 벡터 예측 복구 → 복귀 및 도킹**까지 전 과정을 자동화한 ROS 2 Jazzy 프로젝트입니다.
-
-### 1-1. 핵심 성과 및 검증 결과
-
-- **고정 웹캠 ↔ 로봇 3D 비전 연동**:
-  - 7개 YOLO 모델(`60 epochs`) 비교 학습 결과 `yolo26s`가 **`mAP@50-95 = 0.9763` (1위)**, **`F1 = 0.9936`**, **`19.4 MB`**로 최고 효율 달성
-  - 고정 웹캠에는 초경량 `webcam_yolo26n.pt` (`5.1 MB`)를 분리 배치해 동시 실행 시 GPU/CPU 부하 최소화
-- **낮은 `dummy` 장애물 이중 인식 & 전용 레이어 회피**:
-  - 웹캠(`/dummy/obstacles`)과 OAK-D(`/dummy/obstacles_amr`)가 2 Hz `PointCloud2`로 동시 발행 (`radius: 0.20m`)
-  - `scan`과 분리된 전용 **`dummy_layer`**(`clearing: false`, `observation_persistence: 5.0s`)를 적용해 LiDAR가 낮은 더미 마킹을 지우는 문제 해결
-- **실시간 추종 및 안전 제어**:
-  - `NAV_TO_GOAL` 도중 OAK-D 3프레임 포착 시 정지 없이 즉시 `FOLLOW` 전환
-  - 20 Hz Soft-Deadband P제어 + EMA 스무딩으로 `0.60m` 유지, 후진 금지(`linear.x ≥ 0`), `0.5s` 안전 정지 워치독 적용
-- **단위 · 통합 테스트**: `pytest` 3개 스위트 **`8 passed`** (오프라인 시뮬레이션 E2E 포함)
+- **비전 모델 효율화**: 7개 YOLO 모델(`60 epochs`) 비교 결과 `yolo26s`(`19.4 MB`)가 **`mAP@50-95 = 0.9763` (1위)**, **`F1 = 0.9936`** 달성 · 웹캠은 초경량 `webcam_yolo26n.pt`(`5.1 MB`) 분리
+- **낮은 장애물 회피**: LiDAR 사각지대 `dummy`를 웹캠·OAK-D 이중 인식 + 전용 `dummy_layer`로 해결
+- **실시간 추종·안전**: `NAV_TO_GOAL → FOLLOW` 즉시 전환, `0.60m` 추종, `0.5s` 정지 워치독, 후진 금지
+- **검증**: `pytest` 3개 스위트 **`8 passed`** (오프라인 시뮬레이션 E2E 포함)
 
 ---
 
@@ -63,24 +53,18 @@
 
 ```mermaid
 flowchart TD
-    INIT["초기화 (amr_controller_node)<br/>TurtleBot4Navigator.setInitialPose(0,0,NORTH)<br/>waitUntilNav2Active()"] --> WAIT
-
-    WAIT["WAIT_WEBCAM<br/>webcam_vision_node (USB 웹캠 자동 감지, 10 FPS)<br/>rc_car 5프레임 연속 → 호모그래피 map 좌표 변환<br/>dummy → /dummy/obstacles (PointCloud2, 2Hz) 발행"] -->|"rc_car 5프레임 연속 (conf ≥ 0.70)"| UNDOCK
-
-    UNDOCK["UNDOCK & BEEP<br/>/robot4/cmd_audio 비프음<br/>navigator.undock()"] -->|"UNDOCK_OK"| NAV
+    INIT["초기화 (setInitialPose · waitUntilNav2Active)"] --> WAIT
+    WAIT["WAIT_WEBCAM<br/>고정 웹캠 감시 · 호모그래피 변환"] -->|"rc_car 5프레임 연속"| UNDOCK
+    UNDOCK["UNDOCK & BEEP"] -->|"UNDOCK_OK"| NAV
     UNDOCK -->|"UNDOCK_FAIL"| DOCK
-
-    NAV["NAV_TO_GOAL<br/>웹캠 변환 map 좌표 0.30m 앞까지 이동<br/>(dummy_layer costmap 우회, navigator.startToPose)"] -->|"이동 중 OAK-D 3프레임 포착<br/>(정지 없이 즉시 FOLLOW 전환)"| FOLLOW
-    NAV -->|"도착 후 미발견 (NAV_OK)"| SEARCH
+    NAV["NAV_TO_GOAL<br/>map 목표 0.30m 앞 이동"] -->|"이동 중 3프레임 포착"| FOLLOW
+    NAV -->|"도착 후 미발견"| SEARCH
     NAV -->|"NAV_FAIL"| DOCK
-
-    SEARCH["SEARCH (못 찾은 경우만)<br/>OBSERVE(0.8s) ↔ 30° ROTATE × 12스텝<br/>amr_vision_node (CUDA FP16 + ByteTrack + /dummy/obstacles_amr)"] -->|"OAK-D rc_car 3프레임 연속"| FOLLOW
-    SEARCH -->|"360° 탐색 3회 연속 실패"| DOCK
-
-    FOLLOW["FOLLOW<br/>20Hz Soft-Deadband P제어 + EMA 스무딩<br/>0.60m 접근·대기, BBox 센터(±0.02m) 주시 (linear.x ≥ 0)"] -->|"0.5s 이상 검출 끊김 → 즉시 정지 (0,0)<br/>3.0s 경과 → 이동 벡터 방향 예측 수색"| SEARCH
-    FOLLOW -->|"/mission/stop 또는 제한시간 만료"| DOCK
-
-    DOCK["RETURN_AND_DOCK<br/>navigator.startToPose(0, 0)<br/>→ navigator.dock()"] -->|"DOCK_OK"| WAIT
+    SEARCH["SEARCH<br/>OBSERVE(0.8s) ↔ 30° ROTATE"] -->|"3프레임 연속 포착"| FOLLOW
+    SEARCH -->|"3회 실패"| DOCK
+    FOLLOW["FOLLOW<br/>20Hz P제어 · 0.60m 유지"] -->|"0.5s 정지 → 3s 후 수색"| SEARCH
+    FOLLOW -->|"/mission/stop 또는 타임아웃"| DOCK
+    DOCK["RETURN_AND_DOCK"] -->|"DOCK_OK"| WAIT
     DOCK -->|"DOCK_FAIL"| STOP["STOP (안전 정지)"]
 ```
 
@@ -175,62 +159,33 @@ flowchart TD
 
 ---
 
-## 🛠️ 4. 개발 환경 및 사용 장비
+## 🛠️ 4. 개발 환경
 
-### 4-1. 개발 환경 및 의존성
-- **OS / Middleware**: Ubuntu 24.04 · ROS 2 Jazzy
+- **OS / ROS**: Ubuntu 24.04 · ROS 2 Jazzy
 - **Python / AI**: Python 3.12 (`~/venvs/rokey_venv`) · PyTorch (CUDA FP16) · Ultralytics (`YOLO26`) · OpenCV
-- **Navigation / Simulation**: `turtlebot4_ws` (`turtlebot4_navigation`, `turtlebot4_viz`) · Nav2 (`AMCL`, `DWB`, `NavFn`)
-
-### 4-2. 사용 장비
-- **모바일 로봇**: TurtleBot4 (`Create 3` 베이스 · `OAK-D` 스테레오 카메라 · `RPLIDAR`)
-- **외부 센서**: 고정 USB 웹캠 (상단 전체 영역 모니터링)
-- **환경 구성**: RC카 (`rc_car` 추종 타겟) · 낮은 장애물 (`dummy`)
+- **Navigation**: `turtlebot4_navigation`, `turtlebot4_viz` · Nav2 (`AMCL`, `DWB`, `NavFn`)
 
 ---
 
 ## ▶️ 5. 빌드 및 실행 방법
 
-### Step 1. 빌드 및 단위 · 통합 테스트
 ```bash
 cd <WORKSPACE_DIR>
 source /opt/ros/jazzy/setup.bash
 colcon build --symlink-install && source install/setup.bash
+
+# 단위 · E2E 시뮬레이션 테스트 (8 passed)
 pytest -v src/mini_pjt/test src/amr_mission/test
+
+# 오프라인 시뮬레이션 데모
+ros2 launch amr_mission sim_demo.launch.py
+
+# 실물 TurtleBot4 미션 실행 (ROS_DOMAIN_ID=122)
+ros2 launch amr_mission real_mission.launch.py robot_namespace:=/robot4 use_compressed:=true
 ```
 
-### Step 2. Terminator 7분할 레이아웃 & 실행 순서
-
-<p align="center">
-  <img src="./assets/terminator_layout.png" width="760" alt="Terminator 7분할 레이아웃">
-</p>
-
-| 순서 | 터미널 | 역할 | 핵심 명령어 |
-| :---: | :--- | :--- | :--- |
-| **1** | `[6] Ping` | 로봇 연결 확인 | `ping -c 3 192.168.108.104` |
-| **2** | `[5] SSH` | `/scan` 확인 (안 뜨면 서비스 재시작) | `ros2 topic hz /robot4/scan` |
-| **3** | `[7] Extra` | 언도킹 (Undock) | `ros2 action send_goal /robot4/undock irobot_create_msgs/action/Undock "{}"` |
-| **4** | `[2] Local` | 지도 & AMCL | `ros2 launch turtlebot4_navigation localization.launch.py namespace:=/robot4 map:=maps/map.yaml` |
-| **5** | `[3] Rviz` | RViz 실행 & `2D Pose Estimate` | `ros2 launch turtlebot4_viz view_navigation.launch.py namespace:=/robot4` |
-| **5-1** | `[1] TeleOps` | *(최초 1회)* 호모그래피 보정 / ROI 지정 | `calibrate_webcam_homography.py` *(선택: `set_webcam_roi.py`)* |
-| **6** | `[4] Nav` | Nav2 실행 (`dummy_layer` costmap) | `ros2 launch turtlebot4_navigation nav2.launch.py namespace:=/robot4 params_file:=src/amr_mission/config/nav2_with_dummy.yaml` |
-| **7** | `[7] Extra` | 미션 실행 | `ros2 launch amr_mission real_mission.launch.py robot_namespace:=/robot4 use_compressed:=true` |
-| **8** | `[1] TeleOps` | 웹캠 인식 화면 확인 | `ros2 run rqt_image_view rqt_image_view /webcam/debug_image` |
-
-> 전체 복붙용 명령어(`source` 환경 설정 및 전체 경로 포함)는 [`docs/TERMINAL_COMMANDS.md`](./docs/TERMINAL_COMMANDS.md)에서 확인하세요.
-
-### Step 3. 카메라 확인 / 오프라인 데모 / 복귀·비상 조종
-* **AMR(OAK-D) 카메라 확인**:
-  ```bash
-  ros2 run rqt_image_view rqt_image_view /robot4/oakd/rgb/image_raw --ros-args -p image_transport:=compressed
-  # Depth / 수신 주기 확인
-  ros2 run rqt_image_view rqt_image_view /robot4/oakd/stereo/image_raw
-  ros2 topic hz /robot4/oakd/rgb/image_raw/compressed
-  ```
-* **오프라인 시뮬레이션 데모**: `ros2 launch amr_mission sim_demo.launch.py`
-* **미션 중단 & 자동 복귀**: `ros2 service call /mission/stop std_srvs/srv/Trigger {}`
-* **수동 도킹**: `ros2 action send_goal /robot4/dock irobot_create_msgs/action/Dock "{}"`
-* **비상 수동 키보드 조종** (`[7]` 미션 종료 후): `ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -p stamped:=true -r /cmd_vel:=/robot4/cmd_vel`
+- **미션 중단 & 자동 복귀**: `ros2 service call /mission/stop std_srvs/srv/Trigger {}`
+- **Terminator 7분할 전체 실행 순서 · 호모그래피 보정 · 복구 명령어**: [`docs/TERMINAL_COMMANDS.md`](./docs/TERMINAL_COMMANDS.md) 참고
 
 ---
 
