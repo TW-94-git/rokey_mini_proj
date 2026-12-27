@@ -7,9 +7,9 @@ from rclpy.executors import MultiThreadedExecutor
 from std_msgs.msg import String
 from std_srvs.srv import Trigger
 
-from solo_amr_mission.amr_controller_node import AmrControllerNode
-from solo_amr_mission.mission_manager_node import MissionManagerNode
-from solo_amr_mission.sim_environment_node import SimEnvironmentNode
+from amr_mission.amr_controller_node import AmrControllerNode
+from amr_mission.mission_manager_node import MissionManagerNode
+from amr_mission.sim_environment_node import SimEnvironmentNode
 
 
 def test_end_to_end_ros2_mission_sim():

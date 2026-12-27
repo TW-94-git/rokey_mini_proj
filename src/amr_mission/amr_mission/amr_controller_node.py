@@ -10,12 +10,12 @@ from rclpy.node import Node
 from std_msgs.msg import String
 from vision_msgs.msg import Detection3DArray
 
-from solo_amr_mission.follow_controller import (
+from amr_mission.follow_controller import (
     StepSearchController,
     compute_follow_cmd,
     smooth_velocity,
 )
-from solo_amr_mission.state_machine import MissionState
+from amr_mission.state_machine import MissionState
 
 try:
     from irobot_create_msgs.msg import AudioNote, AudioNoteVector

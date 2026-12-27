@@ -10,7 +10,7 @@ import yaml
 
 PARAMS_FILE = (
     Path(__file__).resolve().parents[2]
-    / 'solo_amr_mission'
+    / 'amr_mission'
     / 'config'
     / 'mission_params.yaml'
 )

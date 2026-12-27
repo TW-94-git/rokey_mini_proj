@@ -1,7 +1,7 @@
 """Unit tests for MissionStateMachine, compute_follow_cmd, and StepSearchController."""
 
-from solo_amr_mission.follow_controller import StepSearchController, compute_follow_cmd
-from solo_amr_mission.state_machine import MissionConfig, MissionState, MissionStateMachine
+from amr_mission.follow_controller import StepSearchController, compute_follow_cmd
+from amr_mission.state_machine import MissionConfig, MissionState, MissionStateMachine
 
 
 def test_full_happy_path_lifecycle():

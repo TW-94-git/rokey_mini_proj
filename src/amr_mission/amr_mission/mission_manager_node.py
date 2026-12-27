@@ -11,7 +11,7 @@ from std_msgs.msg import String
 from std_srvs.srv import Trigger
 from vision_msgs.msg import Detection2DArray
 
-from solo_amr_mission.state_machine import MissionConfig, MissionState, MissionStateMachine
+from amr_mission.state_machine import MissionConfig, MissionState, MissionStateMachine
 
 
 def _yaw_to_quat(yaw: float):

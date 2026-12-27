@@ -10,8 +10,8 @@
 | :--- | :--- | :--- | :--- | :--- |
 | `mini_pjt` | **`webcam_vision_node`** | USB 웹캠 자동 선택(`auto`, `10 FPS`) 후 `rc_car`/`dummy` 탐지 (구독자 있을 때만 디버그 이미지 발행), 호모그래피 `H`로 `map (x, y)` 변환 | USB 웹캠 / ROS 이미지, `homography_matrix` | `/webcam/detections`, `/rc_car/webcam_point` (`PointStamped`, `map`), `/webcam/debug_image` (`RELIABLE`) |
 | `mini_pjt` | **`amr_vision_node`** | OAK-D `CompressedImage` RGB + `stereo/image_raw` Depth 동기화(`slop=0.1`, `queue_size=3`) + `CUDA FP16(cuDNN)` YOLO 추론 + `K`행렬 역투영 | `/robot4/oakd/rgb/image_raw/compressed`, `/robot4/oakd/stereo/image_raw`, `/robot4/oakd/rgb/camera_info` | `/rc_car/detection_2d`, `/rc_car/detection_3d` (`Detection3DArray`) |
-| `solo_amr_mission` | **`mission_manager_node`** | 5프레임/3프레임 연속 판정, 웹캠 `map` 좌표 기반 목표 전송, `NAV_TO_GOAL → FOLLOW` 즉시 전환 또는 `SEARCH` 분기 | `/webcam/detections`, `/rc_car/webcam_point`, `/rc_car/detection_2d`, `/mission/action_result`, `/mission/stop` | `/mission/state` (`String`), `/mission/goal` (`PoseStamped`) |
-| `solo_amr_mission` | **`amr_controller_node`** | **`TurtleBot4Navigator`** 기반 초기위치·Nav2·도킹/언도킹 + 스텝 회전 탐색 + 근접 추종(`cmd_vel_nav`) 통합 제어 | `/mission/state`, `/mission/goal`, `/rc_car/detection_3d` | `/mission/action_result`, `/robot4/cmd_vel_nav` (`TwistStamped`), `/robot4/cmd_audio` |
+| `amr_mission` | **`mission_manager_node`** | 5프레임/3프레임 연속 판정, 웹캠 `map` 좌표 기반 목표 전송, `NAV_TO_GOAL → FOLLOW` 즉시 전환 또는 `SEARCH` 분기 | `/webcam/detections`, `/rc_car/webcam_point`, `/rc_car/detection_2d`, `/mission/action_result`, `/mission/stop` | `/mission/state` (`String`), `/mission/goal` (`PoseStamped`) |
+| `amr_mission` | **`amr_controller_node`** | **`TurtleBot4Navigator`** 기반 초기위치·Nav2·도킹/언도킹 + 스텝 회전 탐색 + 근접 추종(`cmd_vel_nav`) 통합 제어 | `/mission/state`, `/mission/goal`, `/rc_car/detection_3d` | `/mission/action_result`, `/robot4/cmd_vel_nav` (`TwistStamped`), `/robot4/cmd_audio` |
 
 ---
 

@@ -14,10 +14,12 @@
   <img src="https://img.shields.io/badge/YOLO26-ByteTrack-FF6F00?style=flat-square" />
   <img src="https://img.shields.io/badge/Nav2-AMCL-2E7D32?style=flat-square" />
   <img src="https://img.shields.io/badge/CUDA-FP16-76B900?style=flat-square&logo=nvidia&logoColor=white" />
+  <img src="https://img.shields.io/badge/License-Apache_2.0-D22128?style=flat-square" />
 </p>
 
 | 항목 | 내용 |
 | :--- | :--- |
+| **프로젝트 정보** | 2026.12 · ROKEY TurtleBot4 자율 추종 프로젝트 |
 | **하드웨어** | TurtleBot4 (`Create 3` · `OAK-D` · `RPLIDAR`) · 고정 USB 웹캠 · RC카 · 낮은 `dummy` 장애물 |
 | **소프트웨어** | ROS 2 Jazzy · Python 3.12 · Nav2 (`AMCL`) · Ultralytics `YOLO26n / YOLO26s` · `ByteTrack` · OpenCV |
 | **인식 대상** | `rc_car` (추종 타겟) · `dummy` (LiDAR 빔 아래의 낮은 장애물) |
@@ -130,6 +132,15 @@ flowchart TD
 - `OBSERVE(0.8s) ↔ 30° ROTATE × 12스텝` 스텝 탐색으로 모션 블러 방지
 - `20 Hz` Soft-Deadband P제어 + EMA 스무딩(`0.60m` 유지, `linear.x ≥ 0`), `0.5s` 안전 정지 워치독, 소실 시 이동 벡터 방향 우선 수색
 
+### 3-5. 트러블슈팅 (Problem → Solution)
+
+| 문제 상황 | 원인 | 해결 방법 |
+| :--- | :--- | :--- |
+| **낮은 `dummy` 장애물을 회피하지 못하고 통과** | LiDAR 빔이 `dummy` 위를 통과하며 `scan` 레이어의 `clearing: true`가 2 Hz 마킹을 즉시 삭제 | `scan`과 분리된 전용 **`dummy_layer`**(`ObstacleLayer`, `clearing: false`, `observation_persistence: 5.0s`) 신설 |
+| **더미 앞에서 딜레이 후 살짝 스침** | DWB `BaseObstacle.scale: 0.02`가 경로 추종(`32.0`) 대비 지나치게 낮고 전역 갱신(`1 Hz`)이 느림 | `BaseObstacle.scale: 0.20`, `global_costmap.update_frequency: 2.0 Hz`, `dummy` 링 `radius: 0.20m` 조정 |
+| **Wi-Fi 환경 영상 지연 및 패킷 유실** | 원본 RGB 대역폭 과다 + `RELIABLE` 재전송 지연 + 디버그 이미지 상시 발행 | `CompressedImage` + `BEST_EFFORT` + `KEEP_LAST(1)` 적용, `/webcam/debug_image`는 구독자 있을 때만 발행 |
+| **회전 탐색 중 모션 블러로 인식률 저하** | 연속 회전 중 OAK-D 프레임 흐림 | 정지 관찰(`0.8s`) ↔ `30°` 회전 × 12스텝 탐색 구조로 전환 |
+
 ---
 
 ## 🛠️ 4. 개발 환경 및 사용 장비
@@ -153,7 +164,7 @@ flowchart TD
 cd <WORKSPACE_DIR>
 source /opt/ros/jazzy/setup.bash
 colcon build --symlink-install && source install/setup.bash
-pytest -v src/mini_pjt/test src/solo_amr_mission/test/test_state_machine_and_control.py
+pytest -v src/mini_pjt/test src/amr_mission/test/test_state_machine_and_control.py
 ```
 
 ### Step 2. Terminator 7분할 레이아웃 & 단계별 실행
@@ -167,11 +178,11 @@ pytest -v src/mini_pjt/test src/solo_amr_mission/test/test_state_machine_and_con
 | **1** | `[6] Ping` | 로봇 연결 확인 | `ping -c 3 192.168.108.104` |
 | **2** | `[5] SSH` | `/scan` 확인 (안 뜨면 서비스 재시작) | `source ~/.bashrc && source ~/venvs/rokey_venv/bin/activate && export ROS_SUPER_CLIENT=False`<br>`ros2 daemon stop && ros2 daemon start && ros2 topic hz /robot4/scan`<br>*(안 뜨면 `ssh ubuntu@192.168.108.104` → `turtlebot4-service-restart`)* |
 | **3** | `[7] Extra` | 언도킹 (Undock) | `export ROS_SUPER_CLIENT=False`<br>`ros2 action send_goal /robot4/undock irobot_create_msgs/action/Undock "{}"` |
-| **4** | `[2] Local` | 지도 & AMCL | `source ~/.bashrc && source ~/venvs/rokey_venv/bin/activate && export ROS_SUPER_CLIENT=False`<br>`ros2 launch turtlebot4_navigation localization.launch.py namespace:=/robot4 map:=$HOME/Desktop/Mini_project/maps/map.yaml` |
+| **4** | `[2] Local` | 지도 & AMCL | `source ~/.bashrc && source ~/venvs/rokey_venv/bin/activate && export ROS_SUPER_CLIENT=False`<br>`ros2 launch turtlebot4_navigation localization.launch.py namespace:=/robot4 map:=<WORKSPACE_DIR>/maps/map.yaml` |
 | **5** | `[3] Rviz` | RViz 실행 & `2D Pose Estimate` | `source ~/.bashrc && source ~/venvs/rokey_venv/bin/activate && export ROS_SUPER_CLIENT=False`<br>`ros2 launch turtlebot4_viz view_navigation.launch.py namespace:=/robot4` |
 | **5-1** | `[1] TeleOps` | *(최초 1회)* 4점 호모그래피 보정 / *(선택)* ROI 지정 | `source ~/.bashrc && source ~/venvs/rokey_venv/bin/activate && export ROS_SUPER_CLIENT=False`<br>`python3 <WORKSPACE_DIR>/src/mini_pjt/mini_pjt/calibrate_webcam_homography.py`<br>*(선택: `python3 <WORKSPACE_DIR>/src/mini_pjt/mini_pjt/set_webcam_roi.py`)* |
-| **6** | `[4] Nav` | Nav2 실행 (`dummy_layer` costmap 포함) | `source ~/.bashrc && source ~/venvs/rokey_venv/bin/activate && export ROS_SUPER_CLIENT=False`<br>`ros2 launch turtlebot4_navigation nav2.launch.py namespace:=/robot4 params_file:=<WORKSPACE_DIR>/src/solo_amr_mission/config/nav2_with_dummy.yaml` |
-| **7** | `[7] Extra` | 미션 실행 | `source ~/.bashrc && source ~/venvs/rokey_venv/bin/activate`<br>`source ~/turtlebot4_ws/install/setup.bash`<br>`source <WORKSPACE_DIR>/install/setup.bash`<br>`export ROS_SUPER_CLIENT=False`<br>`ros2 launch solo_amr_mission real_mission.launch.py robot_namespace:=/robot4 use_compressed:=true` |
+| **6** | `[4] Nav` | Nav2 실행 (`dummy_layer` costmap 포함) | `source ~/.bashrc && source ~/venvs/rokey_venv/bin/activate && export ROS_SUPER_CLIENT=False`<br>`ros2 launch turtlebot4_navigation nav2.launch.py namespace:=/robot4 params_file:=<WORKSPACE_DIR>/src/amr_mission/config/nav2_with_dummy.yaml` |
+| **7** | `[7] Extra` | 미션 실행 | `source ~/.bashrc && source ~/venvs/rokey_venv/bin/activate`<br>`source ~/turtlebot4_ws/install/setup.bash`<br>`source <WORKSPACE_DIR>/install/setup.bash`<br>`export ROS_SUPER_CLIENT=False`<br>`ros2 launch amr_mission real_mission.launch.py robot_namespace:=/robot4 use_compressed:=true` |
 | **8** | `[1] TeleOps` | 웹캠 인식 화면 (`rqt_image_view`) | `source ~/.bashrc && source ~/venvs/rokey_venv/bin/activate && export ROS_SUPER_CLIENT=False`<br>`ros2 run rqt_image_view rqt_image_view /webcam/debug_image` |
 
 ### Step 3. 카메라 확인 / 오프라인 데모 / 복귀·비상 조종
@@ -182,7 +193,7 @@ pytest -v src/mini_pjt/test src/solo_amr_mission/test/test_state_machine_and_con
   ros2 run rqt_image_view rqt_image_view /robot4/oakd/stereo/image_raw
   ros2 topic hz /robot4/oakd/rgb/image_raw/compressed
   ```
-* **오프라인 시뮬레이션 데모**: `ros2 launch solo_amr_mission sim_demo.launch.py`
+* **오프라인 시뮬레이션 데모**: `ros2 launch amr_mission sim_demo.launch.py`
 * **미션 중단 & 자동 복귀**: `ros2 service call /mission/stop std_srvs/srv/Trigger {}`
 * **수동 도킹**: `ros2 action send_goal /robot4/dock irobot_create_msgs/action/Dock "{}"`
 * **비상 수동 키보드 조종** (`[7]` 미션 종료 후): `ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -p stamped:=true -r /cmd_vel:=/robot4/cmd_vel`
@@ -205,10 +216,10 @@ rokey_mini_proj/
 │   │   │   ├── set_webcam_roi.py
 │   │   │   └── vision_utils.py
 │   │   └── weights/                 # webcam_yolo26n.pt, amr_yolo26s_best.pt
-│   └── solo_amr_mission/            # 판단·제어·Nav2 설정·런치 패키지
+│   └── amr_mission/            # 판단·제어·Nav2 설정·런치 패키지
 │       ├── config/                  # mission_params.yaml, nav2_with_dummy.yaml
 │       ├── launch/                  # real_mission.launch.py, sim_demo.launch.py
-│       └── solo_amr_mission/        # state_machine, follow_controller, manager, controller
+│       └── amr_mission/        # state_machine, follow_controller, manager, controller
 ├── PROJECT_ARCHITECTURE_AND_FLOW.md
 ├── TERMINAL_COMMANDS.md
 └── README.md

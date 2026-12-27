@@ -7,7 +7,7 @@ from launch_ros.actions import Node
 
 
 def generate_launch_description():
-    pkg_share = get_package_share_directory('solo_amr_mission')
+    pkg_share = get_package_share_directory('amr_mission')
     params_file = os.path.join(pkg_share, 'config', 'mission_params.yaml')
 
     return LaunchDescription([
@@ -43,14 +43,14 @@ def generate_launch_description():
             }],
         ),
         Node(
-            package='solo_amr_mission',
+            package='amr_mission',
             executable='mission_manager_node',
             name='mission_manager_node',
             output='screen',
             parameters=[params_file],
         ),
         Node(
-            package='solo_amr_mission',
+            package='amr_mission',
             executable='amr_controller_node',
             name='amr_controller_node',
             output='screen',
