@@ -1,6 +1,6 @@
-# ROKEY Solo Mini-Project 전체 정리 및 플로우차트
+# `turtlebot4_tracking` 전체 정리 및 플로우차트
 
-`TW-94-git/rokey_solo_mini_proj` 워크스페이스에 강의안(`day3`)의 **`TurtleBot4Navigator`** 및 **OAK-D RGB+Depth 동기화(`depth_to_3d_ts.py`)** 패턴, 그리고 **웹캠 호모그래피 좌표 변환 & 즉시 접근 흐름**을 반영한 전체 정리 문서입니다.
+`TW-94-git/rokey_mini_proj` 워크스페이스에 **`TurtleBot4Navigator`** 및 **OAK-D RGB+Depth 시간 동기화** 패턴, 그리고 **웹캠 호모그래피 좌표 변환 & 즉시 접근 흐름**을 반영한 전체 정리 문서입니다.
 
 ---
 
@@ -15,7 +15,7 @@
 
 ---
 
-## 2. 강의안(`day3`) 반영 및 안전 제약
+## 2. 핵심 설계 반영 및 안전 제약
 
 1. **`TurtleBot4Navigator` 기반 제어 (`amr_controller_node.py`)**
    - 시작 시 `getPoseStamped([0.0, 0.0], TurtleBot4Directions.NORTH)` → `setInitialPose()` → `waitUntilNav2Active()` 수행 (전용 `SingleThreadedExecutor` 분리로 executor 충돌 방지)
@@ -58,4 +58,4 @@ flowchart TD
 ---
 
 ## 4. 실행 방법
-자세한 터미널별 실행 순서는 [TERMINAL_COMMANDS.md](file:///home/hv-04/Desktop/Mini_project/my_part/rokey_solo_mini_proj/TERMINAL_COMMANDS.md)를 참고하세요.
+자세한 터미널별 실행 순서는 [TERMINAL_COMMANDS.md](./TERMINAL_COMMANDS.md)를 참고하세요.
