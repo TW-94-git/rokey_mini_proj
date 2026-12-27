@@ -39,7 +39,7 @@ source ~/.bashrc && source ~/venvs/rokey_venv/bin/activate
 export ROS_SUPER_CLIENT=False
 ros2 launch turtlebot4_navigation localization.launch.py \
   namespace:=/robot4 \
-  map:=<WORKSPACE_DIR>/maps/map.yaml
+  map:=/home/hv-04/Desktop/Mini_project/my_part/solo_project/rokey_solo_mini_proj/maps/map.yaml
 ```
 
 ### 5단계. `[3] Rviz` — RViz 실행 및 초기 위치 지정
@@ -56,14 +56,14 @@ ros2 launch turtlebot4_viz view_navigation.launch.py namespace:=/robot4
   ```bash
   source ~/.bashrc && source ~/venvs/rokey_venv/bin/activate
   export ROS_SUPER_CLIENT=False
-  python3 <WORKSPACE_DIR>/src/mini_pjt/mini_pjt/calibrate_webcam_homography.py
+  python3 /home/hv-04/Desktop/Mini_project/my_part/solo_project/rokey_solo_mini_proj/src/mini_pjt/mini_pjt/calibrate_webcam_homography.py
   ```
   1. 스크립트가 띄우는 **웹캠 창**에서 맵 바닥 기준점 4곳 이상 왼쪽 클릭 → `Space` 또는 `Enter`
   2. 터미널에 `Point #1~#4 대기 중...`이 뜨면 **RViz 상단 `Publish Point`를 누르고 각 위치를 순서대로 클릭만 하면 자동 입력**되어 `mission_params.yaml`에 저장됩니다 *(직접 `x y` 타이핑도 가능)*
 * **웹캠 맵 영역(ROI) 지정** *(선택: 웹캠에 지도 밖이 보일 때만 실행, 미설정 시 웹캠 화면 전체 사용)*:
   ```bash
   source ~/venvs/rokey_venv/bin/activate
-  python3 <WORKSPACE_DIR>/src/mini_pjt/mini_pjt/set_webcam_roi.py
+  python3 /home/hv-04/Desktop/Mini_project/my_part/solo_project/rokey_solo_mini_proj/src/mini_pjt/mini_pjt/set_webcam_roi.py
   ```
   1. 웹캠 창에서 맵 바닥 모서리 4개 이상 왼쪽 클릭 (`r` 초기화) → **`s`** 키 저장
 * *(한 번 `mission_params.yaml`에 저장되면 다음 실행부터는 5-1단계를 건너뛰고 바로 6단계로 진행합니다.)*
@@ -74,14 +74,14 @@ source ~/.bashrc && source ~/venvs/rokey_venv/bin/activate
 export ROS_SUPER_CLIENT=False
 ros2 launch turtlebot4_navigation nav2.launch.py \
   namespace:=/robot4 \
-  params_file:=<WORKSPACE_DIR>/src/amr_mission/config/nav2_with_dummy.yaml
+  params_file:=/home/hv-04/Desktop/Mini_project/my_part/solo_project/rokey_solo_mini_proj/src/amr_mission/config/nav2_with_dummy.yaml
 ```
 
 ### 7단계. `[7] Extra` — 미션 실행 (USB 웹캠 자동 감지)
 ```bash
 source ~/.bashrc && source ~/venvs/rokey_venv/bin/activate
 source ~/turtlebot4_ws/install/setup.bash
-source <WORKSPACE_DIR>/install/setup.bash
+source /home/hv-04/Desktop/Mini_project/my_part/solo_project/rokey_solo_mini_proj/install/setup.bash
 export ROS_SUPER_CLIENT=False
 ros2 launch amr_mission real_mission.launch.py robot_namespace:=/robot4 use_compressed:=true
 ```
