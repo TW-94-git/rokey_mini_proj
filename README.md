@@ -19,7 +19,6 @@
 
 | 항목 | 내용 |
 | :--- | :--- |
-| **프로젝트 정보** | 2026.12 · ROKEY TurtleBot4 자율 추종 프로젝트 |
 | **하드웨어** | TurtleBot4 (`Create 3` · `OAK-D` · `RPLIDAR`) · 고정 USB 웹캠 · RC카 · 낮은 `dummy` 장애물 |
 | **소프트웨어** | ROS 2 Jazzy · Python 3.12 · Nav2 (`AMCL`) · Ultralytics `YOLO26n / YOLO26s` · `ByteTrack` · OpenCV |
 | **인식 대상** | `rc_car` (추종 타겟) · `dummy` (LiDAR 빔 아래의 낮은 장애물) |
