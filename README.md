@@ -46,6 +46,13 @@
 
 ### 2-1. 4계층 시스템 설계
 
+<p align="center">
+  <img src="./assets/system_architecture.jpg" width="760" alt="turtlebot4_tracking 4-Layer System Architecture">
+</p>
+
+<details>
+<summary>Mermaid 원본 보기</summary>
+
 ```mermaid
 flowchart TB
     subgraph HW["Hardware Layer"]
@@ -95,6 +102,8 @@ flowchart TB
     ACN -->|"/robot4/cmd_vel_nav (FOLLOW/SEARCH)"| BASE
     ACN -->|"/robot4/cmd_audio"| BASE
 ```
+
+</details>
 
 1. **Perception (`mini_pjt`)**: `webcam_vision_node`(고정 USB 웹캠 + 4점 호모그래피)와 `amr_vision_node`(OAK-D RGB+Depth 3D 역투영 + `ByteTrack`)가 타겟(`rc_car`)과 낮은 장애물(`dummy`)을 분리 인식합니다.
 2. **Decision (`mission_manager_node`)**: 5프레임 출동 트리거, 3프레임 포착 확정, 탐색 실패 한도, 타임아웃 및 `/mission/stop` 서비스를 통합 관리합니다.
