@@ -89,9 +89,10 @@ flowchart TB
     MMN -->|"/mission/state & /mission/goal"| ACN
     ACN -->|"/mission/action_result"| MMN
 
-    ACN <-->|"undock / startToPose / dock"| PL
+    ACN <-->|"startToPose / cancelTask"| PL
     PL -->|"/robot4/cmd_vel"| BASE
-    ACN -->|"/robot4/cmd_vel_nav (FOLLOW)"| BASE
+    ACN <-->|"undock / dock action"| BASE
+    ACN -->|"/robot4/cmd_vel_nav (FOLLOW/SEARCH)"| BASE
     ACN -->|"/robot4/cmd_audio"| BASE
 ```
 
