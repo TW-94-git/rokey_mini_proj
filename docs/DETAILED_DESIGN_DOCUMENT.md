@@ -1,6 +1,6 @@
 # 상세 설계 문서 (DDD: Detailed Design Document)
 
-- **프로젝트명**: `turtlebot4_tracking` (`TW-94-git/rokey_mini_proj`)
+- **프로젝트명**: `turtlebot4_tracking` (`TW-94-git/rokey_turtlebot_project`)
 - **버전**: `1.0`
 - **구성**: **Sprint 1 — Detection Alert** (`mini_pjt`) / **Sprint 2 — AMR Controller** (`amr_mission`)
 

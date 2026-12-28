@@ -265,7 +265,7 @@ ros2 launch amr_mission real_mission.launch.py robot_namespace:=/robot4 use_comp
 
 ### 6-1. 디렉토리 구조
 ```text
-rokey_mini_proj/
+rokey_turtlebot_project/
 ├── assets/                          # README 배너 GIF, 모델 비교 차트, Terminator 레이아웃
 ├── docs/                            # 터미널 실행 가이드 (TERMINAL_COMMANDS.md)
 ├── maps/                            # SLAM 지도 (map.yaml, map.pgm)
