@@ -29,6 +29,8 @@
 
 | 자료 | 설명 | 링크 |
 | :--- | :--- | :--- |
+| **시스템 설계 문서 (SDD)** | 요구사항(`Where/When/What`), 아키텍처, 데이터 흐름, V-Model 테스트 계획 | [`docs/SYSTEM_DESIGN_DOCUMENT.md`](./docs/SYSTEM_DESIGN_DOCUMENT.md) |
+| **상세 설계 문서 (DDD)** | Sprint 1(Detection Alert) / Sprint 2(AMR Controller) 상세 설계 및 의사코드 | [`docs/DETAILED_DESIGN_DOCUMENT.md`](./docs/DETAILED_DESIGN_DOCUMENT.md) |
 | **터미널 실행 가이드** | Terminator 7분할 레이아웃 기준 단계별 실행 명령어 | [`docs/TERMINAL_COMMANDS.md`](./docs/TERMINAL_COMMANDS.md) |
 
 ---
