@@ -45,6 +45,56 @@
 ## 🎨 2. 시스템 아키텍처 및 플로우 차트
 
 ### 2-1. 4계층 시스템 설계
+
+```mermaid
+flowchart TB
+    subgraph HW["Hardware Layer"]
+        CAM["고정 USB 웹캠<br/>(PC 직결, 10 FPS)"]
+        OAKD["TurtleBot4 OAK-D<br/>(RGB Compressed + Depth)"]
+        LIDAR["RPLIDAR<br/>(/robot4/scan)"]
+        BASE["Create 3 Base<br/>(모터 · 도크 · 오디오)"]
+    end
+
+    subgraph PERC["Perception Layer (mini_pjt)"]
+        WVN["webcam_vision_node<br/>YOLO26n (5.1MB, conf≥0.70)<br/>ROI + 면적 2.5% 필터 + 호모그래피"]
+        AVN["amr_vision_node<br/>YOLO26s (19.4MB, FP16)<br/>ByteTrack + Depth 중앙 40% 역투영"]
+    end
+
+    subgraph DEC["Decision Layer (amr_mission)"]
+        MMN["mission_manager_node<br/>MissionStateMachine<br/>(5프레임 출동 / 3프레임 포착 /<br/>탐색 3회 제한 / 0.5s·3.0s 복구)"]
+    end
+
+    subgraph CTRL["Navigation & Control Layer (amr_mission + Nav2)"]
+        ACN["amr_controller_node<br/>TurtleBot4Navigator (별도 Executor)<br/>스텝 탐색 (0.8s ↔ 30°) +<br/>20Hz P제어/EMA 추종 (0.60m)"]
+        subgraph NAV2["Nav2 Stack (nav2_with_dummy.yaml)"]
+            CM["costmap_2d<br/>static + scan + dummy_layer<br/>(clearing: false, 5.0s) + inflation(0.25)"]
+            PL["planner_server (NavFn)<br/>+ controller_server (DWB, scale 0.20)"]
+            CM --> PL
+        end
+    end
+
+    CAM --> WVN
+    OAKD -->|"BEST_EFFORT, KEEP_LAST(1)"| AVN
+
+    WVN -->|"/webcam/detections"| MMN
+    WVN -->|"/rc_car/webcam_point (map)"| MMN
+    WVN -->|"/dummy/obstacles (2Hz)"| CM
+
+    AVN -->|"/rc_car/detection_2d"| MMN
+    AVN -->|"/rc_car/detection_3d"| ACN
+    AVN -->|"/dummy/obstacles_amr (2Hz)"| CM
+
+    LIDAR -->|"10Hz"| CM
+
+    MMN -->|"/mission/state & /mission/goal"| ACN
+    ACN -->|"/mission/action_result"| MMN
+
+    ACN <-->|"undock / startToPose / dock"| PL
+    PL -->|"/robot4/cmd_vel"| BASE
+    ACN -->|"/robot4/cmd_vel_nav (FOLLOW)"| BASE
+    ACN -->|"/robot4/cmd_audio"| BASE
+```
+
 1. **Perception (`mini_pjt`)**: `webcam_vision_node`(고정 USB 웹캠 + 4점 호모그래피)와 `amr_vision_node`(OAK-D RGB+Depth 3D 역투영 + `ByteTrack`)가 타겟(`rc_car`)과 낮은 장애물(`dummy`)을 분리 인식합니다.
 2. **Decision (`mission_manager_node`)**: 5프레임 출동 트리거, 3프레임 포착 확정, 탐색 실패 한도, 타임아웃 및 `/mission/stop` 서비스를 통합 관리합니다.
 3. **Navigation & Control (`amr_controller_node` + `Nav2`)**: `TurtleBot4Navigator`로 언도킹·경로 이동·도킹을 수행하며, `FOLLOW` 상태에서는 20 Hz P제어로 직접 추종합니다.
